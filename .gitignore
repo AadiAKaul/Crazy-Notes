@@ -1,0 +1,11 @@
+.DS_Store
+DerivedData/
+build/
+work/
+*.app/
+*.dSYM/
+*.xcarchive/
+*.xcresult
+*.xctestrun
+*.xctest/
+xcuserdata/
