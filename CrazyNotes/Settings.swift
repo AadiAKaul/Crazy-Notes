@@ -189,7 +189,7 @@ struct SettingsView: View {
     var body: some View {
         HStack(spacing: 0) {
             sidebar
-                .frame(width: 248)
+                .frame(width: model.textSize == .large ? 274 : 248)
                 .background(SettingsPalette.sidebarFill)
 
             Rectangle()
@@ -198,7 +198,7 @@ struct SettingsView: View {
 
             VStack(alignment: .leading, spacing: 0) {
                 Text(page.rawValue)
-                    .font(CrazyNotesType.ui(30))
+                    .crazyNotesFont(30)
                     .tracking(1.25)
                     .foregroundStyle(SettingsPalette.textPrimary)
                     .accessibilityAddTraits(.isHeader)
@@ -232,6 +232,7 @@ struct SettingsView: View {
         .tint(SettingsPalette.cobalt)
         .onAppear { model.refreshLoginStatus() }
         .onChange(of: model.theme) { _, _ in onThemeChange() }
+        .environment(\.crazyNotesTextSize, model.textSize)
     }
 
     private var sidebar: some View {
@@ -240,7 +241,7 @@ struct SettingsView: View {
                 CrazyNotesWordmark()
                     .frame(width: 148)
                 Text("Settings")
-                    .font(CrazyNotesType.ui(20))
+                    .crazyNotesFont(20)
                     .tracking(1.35)
                     .foregroundStyle(SettingsPalette.textPrimary)
             }
@@ -260,7 +261,7 @@ struct SettingsView: View {
                                 .foregroundStyle(option.tint)
                                 .frame(width: 22, alignment: .center)
                             Text(option.rawValue)
-                                .font(CrazyNotesType.ui(17.5))
+                                .crazyNotesFont(17.5)
                                 .tracking(1.45)
                                 .foregroundStyle(isSelected ? SettingsPalette.textPrimary : Color.white.opacity(0.84))
                                 .lineLimit(1)
@@ -477,14 +478,14 @@ struct SettingsView: View {
 
             SettingsRowDivider()
 
-            SettingsRow("Default Note Font Size") {
-                Picker("Default Note Font Size", selection: $model.textSize) {
+            SettingsRow("Text Size") {
+                Picker("Text Size", selection: $model.textSize) {
                     ForEach(NoteTextSize.allCases) { Text($0 == .regular ? "Medium" : $0.name).tag($0) }
                 }
                 .labelsHidden()
                 .pickerStyle(.menu)
                 .fixedSize()
-                .accessibilityLabel("Default Note Font Size")
+                .accessibilityLabel("Text Size")
                 .accessibilityIdentifier("default-font-size-setting")
             }
         }
@@ -546,7 +547,7 @@ private struct SettingsGlassCard<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(title)
-                .font(CrazyNotesType.ui(16.5))
+                .crazyNotesFont(16.5)
                 .tracking(1.1)
                 .foregroundStyle(SettingsPalette.textPrimary)
                 .frame(maxWidth: .infinity, alignment: .leading)

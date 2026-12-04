@@ -69,6 +69,13 @@ final class CrazyNotesUITests: XCTestCase {
         XCTAssertEqual(app.windows.matching(identifier: "Sticky Note").count, 1)
 
         let body = note.textViews["note-body"]
+        let origin = note.frame.origin
+        let movement = CGVector(dx: origin.x > 100 ? -45 : 45, dy: origin.y > 100 ? -35 : 35)
+        drag(body, by: movement)
+        assertOrigin(note, is: origin)
+        drag(body, by: movement, hold: 1.2)
+        assertOrigin(note, is: CGPoint(x: origin.x + movement.dx, y: origin.y + movement.dy))
+
         note.typeText("Finalize the project plan.")
         XCTAssertEqual(body.value as? String, "Finalize the project plan.")
         let pin = note.buttons["pin-note"]
@@ -572,6 +579,41 @@ final class CrazyNotesUITests: XCTestCase {
         XCTAssertTrue(note.waitForExistence(timeout: 6))
         XCTAssertEqual(note.textFields["note-title"].value as? String, "")
         XCTAssertEqual(note.textViews["note-body"].value as? String, content)
+    }
+
+    func testAppearanceTextSizeUpdatesExistingNotesAndKeepsWordmarkSize() throws {
+        _ = try seedLibrary()
+        app.launch()
+        let library = app.windows["Crazy Notes"]
+        let title = library.textFields["note-title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        let mediumTitleHeight = title.frame.height
+        let wordmark = library.descendants(matching: .any)["crazynotes-wordmark"]
+        let wordmarkSize = wordmark.frame.size
+
+        library.buttons["float-note"].click()
+        let floating = app.windows["Sticky Note"]
+        let floatingTitle = floating.textFields["note-title"]
+        XCTAssertTrue(floatingTitle.waitForExistence(timeout: 5))
+        let mediumFloatingTitleHeight = floatingTitle.frame.height
+
+        library.buttons["library-settings"].click()
+        let settings = app.windows["Crazy Notes Settings"]
+        openSettingsTab("Appearance", in: settings)
+        selectSetting("default-font-size-setting", choice: "Large", in: settings)
+        XCTAssertGreaterThan(floatingTitle.frame.height, mediumFloatingTitleHeight)
+        XCTAssertEqual(wordmark.frame.size, wordmarkSize)
+
+        settings.typeKey("w", modifierFlags: .command)
+        floating.buttons["return-note"].click()
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(title.frame.height, mediumTitleHeight)
+
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(title.frame.height, mediumTitleHeight)
+        XCTAssertEqual(wordmark.frame.size, wordmarkSize)
     }
 
     func testStorageFolderCopiesLibraryAndReopensIt() throws {

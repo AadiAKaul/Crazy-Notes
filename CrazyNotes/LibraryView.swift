@@ -45,7 +45,7 @@ struct LibraryView: View {
                 .accessibilityHidden(true)
         }
         .background { WorkspaceBackdrop() }
-        .font(CrazyNotesType.ui(16))
+        .crazyNotesFont(16)
         .foregroundStyle(ink)
         .tracking(CrazyNotesType.letterSpacing)
         .tint(Color(red: 0.24, green: 0.46, blue: 0.60))
@@ -65,6 +65,7 @@ struct LibraryView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in referenceDay = .now }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in referenceDay = .now }
+        .environment(\.crazyNotesTextSize, settings.textSize)
     }
 
     private var sidebar: some View {
@@ -90,7 +91,7 @@ struct LibraryView: View {
                 } label: {
                     HStack(spacing: 7) {
                         Text(library.sort.name)
-                            .font(CrazyNotesType.ui(16))
+                            .crazyNotesFont(16)
                         Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
                     }
                     .padding(.horizontal, 12)
@@ -113,7 +114,7 @@ struct LibraryView: View {
                     }
                     .padding(8)
                     .frame(width: 138)
-                    .font(CrazyNotesType.ui(16))
+                    .crazyNotesFont(16)
                 }
 
                 if let folder = library.folder(folderID) {
@@ -121,13 +122,13 @@ struct LibraryView: View {
                         FolderGlyph(color: folder.color)
                         Text(folder.name).lineLimit(1)
                     }
-                    .font(CrazyNotesType.ui(14))
+                    .crazyNotesFont(14)
                     .foregroundStyle(ink.opacity(0.72))
                 }
                 Spacer(minLength: 1)
                 Button(action: newNote) {
                     Label("New Note", systemImage: "plus")
-                        .font(CrazyNotesType.ui(16))
+                        .crazyNotesFont(16)
                         .padding(.horizontal, 11)
                         .frame(height: 34)
                         .foregroundStyle(.white)
@@ -156,7 +157,7 @@ struct LibraryView: View {
             .scrollIndicators(.automatic)
             .accessibilityIdentifier("notes-list")
             if let error = library.storageError {
-                Text(error).font(CrazyNotesType.ui(15)).foregroundStyle(.red)
+                Text(error).crazyNotesFont(15).foregroundStyle(.red)
                     .fixedSize(horizontal: false, vertical: true)
             }
             GlassIcon(symbol: "gearshape", label: "Settings", action: showSettings)
@@ -182,7 +183,7 @@ struct LibraryView: View {
                             .accessibilityHidden(true)
                     }
                     Text(note.displayTitle)
-                        .font(CrazyNotesType.ui(19))
+                        .crazyNotesFont(19)
                         .lineLimit(1)
                 }
                 HStack(spacing: 5) {
@@ -195,7 +196,7 @@ struct LibraryView: View {
                         Text(note.excerpt).lineLimit(1)
                     }
                 }
-                .font(CrazyNotesType.ui(13))
+                .crazyNotesFont(13)
                 .foregroundStyle(ink.opacity(0.68))
             }
             .padding(.leading, 14)
@@ -288,9 +289,9 @@ struct LibraryView: View {
                         .shadow(color: .black.opacity(0.12), radius: 8, y: 5)
                         .accessibilityHidden(true)
                     Text(folderID == nil ? "No notes yet" : "This folder is empty")
-                        .font(CrazyNotesType.ui(28))
+                        .crazyNotesFont(28)
                     Text("Press ⌘⌃S for a floating note anywhere on your Mac.")
-                        .font(CrazyNotesType.ui(15))
+                        .crazyNotesFont(15)
                         .foregroundStyle(ink.opacity(0.67))
                 }
                 .multilineTextAlignment(.center)
@@ -323,7 +324,8 @@ struct LibraryView: View {
         .frame(width: size.width, height: size.height, alignment: .top)
         .background {
             // Keep the recognizer attached until the pointer is released outside the library.
-            NotePickupArea(available: !selectedIsOutside, hapticsEnabled: settings.hapticsEnabled) { update in
+            NotePickupArea(available: !selectedIsOutside, hapticsEnabled: settings.hapticsEnabled,
+                           immediateDragHeight: 24) { update in
                 if update.pickedUp { pickup += 1 }
                 if update.isOutside {
                     resetCardPosition()
@@ -352,7 +354,7 @@ struct LibraryView: View {
                 .font(.system(size: 25, weight: .medium))
                 .accessibilityHidden(true)
             Text("Note Pinned Outside")
-                .font(CrazyNotesType.ui(25))
+                .crazyNotesFont(25)
                 .accessibilityIdentifier("note-pinned-outside")
         }
         .foregroundStyle(ink.opacity(0.51))
@@ -449,7 +451,7 @@ struct LibraryView: View {
         .help(title)
     }
 
-    private func newNote() { selection = library.createNote(folder: folderID, textSize: settings.textSize) }
+    private func newNote() { selection = library.createNote(folder: folderID) }
 }
 
 private struct WorkspaceBackdrop: View {
@@ -531,7 +533,7 @@ private struct PopoverRow: View {
                 if selected { Image(systemName: "checkmark").font(.system(size: 11, weight: .semibold)) }
                 if let folderColor { FolderGlyph(color: folderColor) }
             }
-            .font(CrazyNotesType.ui(16))
+            .crazyNotesFont(16)
             .padding(.horizontal, 9)
             .frame(height: 30)
             .background(ink.opacity(selected ? 0.08 : 0), in: .rect(cornerRadius: 7))
@@ -593,7 +595,7 @@ struct FolderPopover: View {
                     editingName = true
                 } label: {
                     Label("Create New Folder", systemImage: "folder")
-                        .font(CrazyNotesType.ui(16))
+                        .crazyNotesFont(16)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(7)
                         .contentShape(Rectangle())
@@ -643,7 +645,7 @@ struct FolderPopover: View {
                     }
                 } else if confirmingDeleteID == folder.id {
                     Text("Delete “\(folder.name)”? Notes stay in All Notes.")
-                        .font(CrazyNotesType.ui(13))
+                        .crazyNotesFont(13)
                         .foregroundStyle(ink.opacity(0.75))
                         .fixedSize(horizontal: false, vertical: true)
                     HStack {
@@ -671,7 +673,7 @@ struct FolderPopover: View {
                             editingRename = true
                         } label: {
                             Label("Rename", systemImage: "pencil")
-                                .font(CrazyNotesType.ui(14))
+                                .crazyNotesFont(14)
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("rename-folder-button")
@@ -680,7 +682,7 @@ struct FolderPopover: View {
                             confirmingDeleteID = folder.id
                         } label: {
                             Label("Delete", systemImage: "trash")
-                                .font(CrazyNotesType.ui(14))
+                                .crazyNotesFont(14)
                                 .foregroundStyle(Color(red: 0.72, green: 0.16, blue: 0.18))
                         }
                         .buttonStyle(.plain)
@@ -691,7 +693,7 @@ struct FolderPopover: View {
                 }
             }
         }
-        .font(CrazyNotesType.ui(16))
+        .crazyNotesFont(16)
         .foregroundStyle(ink)
         .padding(10)
         .frame(width: 244)

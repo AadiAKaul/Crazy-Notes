@@ -74,6 +74,7 @@ struct NoteEditor: View {
     var turnOffLockRequest: Int = 0
     var titleSize: CGFloat = 29
     var drawingCopy = false
+    @Environment(\.crazyNotesTextSize) private var textSize
     @State private var authentication: Task<Void, Never>?
     @State private var errorMessage: String?
 
@@ -90,7 +91,7 @@ struct NoteEditor: View {
                         .accessibilityIdentifier("note-title")
                 }
             }
-            .font(CrazyNotesType.ui(titleSize))
+            .crazyNotesFont(titleSize)
             Rectangle()
                 .fill(paperInk.opacity(0.14))
                 .frame(height: 1)
@@ -101,7 +102,7 @@ struct NoteEditor: View {
                         Image(systemName: "lock.fill")
                             .font(.system(size: 24, weight: .semibold))
                         Text("Locked note")
-                            .font(CrazyNotesType.ui(19))
+                            .crazyNotesFont(19)
                     }
                     .foregroundStyle(paperInk.opacity(0.62))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -113,7 +114,7 @@ struct NoteEditor: View {
                 ZStack(alignment: .topLeading) {
                     if note.text.isEmpty {
                         Text("Write something…")
-                            .font(CrazyNotesType.ui(note.textSize.points))
+                            .crazyNotesFont(note.textSize.points)
                             .foregroundStyle(paperInk.opacity(0.40))
                             .padding(.top, 1)
                             .allowsHitTesting(false)
@@ -121,11 +122,11 @@ struct NoteEditor: View {
                     }
                     if drawingCopy {
                         Text(note.text)
-                            .font(CrazyNotesType.ui(note.textSize.points))
+                            .crazyNotesFont(note.textSize.points)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                             .clipped()
                     } else {
-                        NoteTextView(text: bodyText, size: note.textSize.points, focusRequest: focusRequest)
+                        NoteTextView(text: bodyText, size: textSize.scaled(note.textSize.points), focusRequest: focusRequest)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -192,14 +193,14 @@ private struct LockedNoteContent: View {
                 .foregroundStyle(paperInk.opacity(0.74))
                 .accessibilityHidden(true)
             Text("This note is locked")
-                .font(CrazyNotesType.ui(22))
+                .crazyNotesFont(22)
             Text("Unlock with Touch ID or your Mac password.")
-                .font(CrazyNotesType.ui(14))
+                .crazyNotesFont(14)
                 .foregroundStyle(paperInk.opacity(0.70))
             if let errorMessage { NoteAuthenticationError(message: errorMessage) }
             Button(action: unlock) {
                 Label("Unlock", systemImage: "touchid")
-                    .font(CrazyNotesType.ui(16))
+                    .crazyNotesFont(16)
                     .padding(.horizontal, 18)
                     .frame(height: 32)
             }
@@ -220,7 +221,7 @@ private struct NoteAuthenticationError: View {
 
     var body: some View {
         Text(message)
-            .font(CrazyNotesType.ui(14))
+            .crazyNotesFont(14)
             .foregroundStyle(Color(red: 0.65, green: 0.14, blue: 0.16))
             .accessibilityIdentifier("unlock-error")
     }
@@ -344,6 +345,8 @@ struct FloatingNoteView: View {
     private static let buttonSpacing: CGFloat = 8
     private static let sidePadding: CGFloat = 10
     private static let topPadding: CGFloat = 7
+    private static let editorPadding: CGFloat = 21
+    private static let immediateDragHeight: CGFloat = topPadding * 2 + buttonSize + editorPadding
 
     static func coversControl(x: CGFloat, top: CGFloat, width: CGFloat) -> Bool {
         guard top >= topPadding, top <= topPadding + buttonSize else { return false }
@@ -380,9 +383,9 @@ struct FloatingNoteView: View {
                 }
                 NoteEditor(library: library, note: note, focusRequest: state.focusRequest,
                            turnOffLockRequest: state.turnOffLockRequest, titleSize: 26)
-                    .padding(21)
+                    .padding(Self.editorPadding)
                 if let error = library.storageError {
-                    Text(error).font(CrazyNotesType.ui(15)).padding(12)
+                    Text(error).crazyNotesFont(15).padding(12)
                 }
             }
             .disabled(state.showsWarning)
@@ -403,12 +406,14 @@ struct FloatingNoteView: View {
             .modifier(NotePickupEffect(pickup: pickup))
             .background {
                 NotePickupArea(available: !state.showsWarning && !state.concealed,
-                               hapticsEnabled: settings.hapticsEnabled, excludesFloatingControls: true) { update in
+                               hapticsEnabled: settings.hapticsEnabled, excludesFloatingControls: true,
+                               immediateDragHeight: Self.immediateDragHeight) { update in
                     if update.pickedUp { pickup += 1 }
                     move(update)
                 }
             }
             .padding(8)
+            .environment(\.crazyNotesTextSize, settings.textSize)
         }
     }
 
@@ -425,9 +430,9 @@ struct FloatingNoteView: View {
             Rectangle().fill(paperInk.opacity(0.13))
             VStack(spacing: 11) {
                 Text("Delete untitled note?")
-                    .font(CrazyNotesType.ui(24))
+                    .crazyNotesFont(24)
                 Text("Closing an untitled note will delete it.")
-                    .font(CrazyNotesType.ui(16))
+                    .crazyNotesFont(16)
                 Toggle("Don’t show this warning again", isOn: $state.skipFutureWarnings)
                     .toggleStyle(.checkbox)
                     .accessibilityIdentifier("skip-untitled-warning")
@@ -454,7 +459,7 @@ struct FloatingNoteView: View {
                 }
             }
             .foregroundStyle(paperInk)
-            .font(CrazyNotesType.ui(16))
+            .crazyNotesFont(16)
             .multilineTextAlignment(.center)
             .padding(20)
             .background(.white.opacity(0.32), in: .rect(cornerRadius: 18))

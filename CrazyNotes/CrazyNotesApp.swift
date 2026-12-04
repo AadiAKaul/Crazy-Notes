@@ -536,7 +536,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
         let alert = NSAlert()
         alert.messageText = "Rename Note"
         let field = NSTextField(string: "")
-        let font = CrazyNotesType.native(14)
+        let font = CrazyNotesType.native(settingsModel.textSize.scaled(14))
         field.font = font
         field.attributedStringValue = NSAttributedString(string: note.title, attributes: [
             .font: font, .tracking: NSNumber(value: Double(CrazyNotesType.letterSpacing))
@@ -581,7 +581,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
         stack.frame = NSRect(x: 0, y: 0, width: 260, height: 60)
 
         let field = NSTextField(string: "")
-        let font = CrazyNotesType.native(14)
+        let font = CrazyNotesType.native(settingsModel.textSize.scaled(14))
         field.font = font
         field.placeholderString = "Folder name"
         field.setAccessibilityLabel("Folder name")
@@ -652,7 +652,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
     }
 
     @objc private func newFloatingNote() {
-        showFloatingNote(library.createNote(paper: settingsModel.floatingPaper(), textSize: settingsModel.textSize))
+        showFloatingNote(library.createNote(paper: settingsModel.floatingPaper()))
     }
 
     @objc private func importTextFile() {
@@ -676,7 +676,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
                 alert.runModal()
                 return
             }
-            let id = library.createNote(paper: settingsModel.floatingPaper(), textSize: settingsModel.textSize)
+            let id = library.createNote(paper: settingsModel.floatingPaper())
             library.edit(id) { $0.text = body }
             showFloatingNote(id)
         }
@@ -693,7 +693,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
         }
         guard let note = library.note(id) else { return }
         library.relock(id)
-        let snapshot = source.flatMap { NoteFlight.snapshot(from: $0, library: library, note: note) }
+        let snapshot = source.flatMap {
+            NoteFlight.snapshot(from: $0, library: library, note: note, textSize: settingsModel.textSize)
+        }
         let controller = floatingNote(id)
         controller.arriveAtTop(of: libraryWindow?.screen, offset: notes.count - 1, snapshot: snapshot)
     }
@@ -724,7 +726,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
         let corner = screen.map { CGPoint(x: $0.visibleFrame.maxX - 12, y: $0.frame.maxY - 12) }
         let snapshot = panel.contentView.flatMap { area in
             NoteFlight.source(of: area).flatMap { source in
-                library.note(id).flatMap { NoteFlight.snapshot(from: source, library: library, note: $0, floating: true) }
+                library.note(id).flatMap {
+                    NoteFlight.snapshot(from: source, library: library, note: $0,
+                                        textSize: settingsModel.textSize, floating: true)
+                }
             }
         }
         panel.orderOut(nil)
@@ -911,13 +916,9 @@ final class FloatingNoteController: NSObject, NSWindowDelegate {
         }
         let size = panel.frame.size
         let point = update.point
-        var origin = CGPoint(x: point.x - size.width * update.anchor.x,
+        let origin = CGPoint(x: point.x - size.width * update.anchor.x,
                              y: point.y - size.height * (1 - update.anchor.y))
-        if update.ended, let area = NSScreen.screens.first(where: { $0.frame.contains(point) })?.visibleFrame {
-            origin.x = min(max(origin.x, area.minX), max(area.minX, area.maxX - size.width))
-            origin.y = min(max(origin.y, area.minY), max(area.minY, area.maxY - size.height))
-        }
-        panel.setFrameOrigin(origin)
+        movePanel(to: origin, during: update)
         if !panel.isVisible, !isHidden { panel.orderFrontRegardless() }
         if update.ended {
             isFollowingDrag = false
@@ -928,9 +929,19 @@ final class FloatingNoteController: NSObject, NSWindowDelegate {
     private func movePanel(_ update: NoteDragUpdate) {
         if update.pickedUp { pickupOrigin = panel.frame.origin }
         guard let origin = pickupOrigin else { return }
-        panel.setFrameOrigin(NSPoint(x: origin.x + update.translation.width,
-                                     y: origin.y - update.translation.height))
+        movePanel(to: CGPoint(x: origin.x + update.translation.width,
+                              y: origin.y - update.translation.height), during: update)
         if update.ended { pickupOrigin = nil }
+    }
+
+    private func movePanel(to origin: CGPoint, during update: NoteDragUpdate) {
+        var origin = origin
+        if update.ended, let area = NSScreen.screens.first(where: { $0.frame.contains(update.point) })?.visibleFrame {
+            let size = panel.frame.size
+            origin.x = min(max(origin.x, area.minX), max(area.minX, area.maxX - size.width))
+            origin.y = min(max(origin.y, area.minY), max(area.minY, area.maxY - size.height))
+        }
+        panel.setFrameOrigin(origin)
     }
 
     private func returnNote() {
@@ -1006,7 +1017,8 @@ enum NoteFlight {
         return Source(frame: window.convertToScreen(area.convert(area.bounds, to: nil)), scale: window.backingScaleFactor)
     }
 
-    static func snapshot(from source: Source, library: CrazyNotesLibrary, note: CrazyNote, floating: Bool = false) -> Snapshot? {
+    static func snapshot(from source: Source, library: CrazyNotesLibrary, note: CrazyNote,
+                         textSize: NoteTextSize, floating: Bool = false) -> Snapshot? {
         let artwork = VStack(spacing: 0) {
             if floating {
                 HStack(spacing: 8) {
@@ -1029,6 +1041,7 @@ enum NoteFlight {
         .background(note.paper.color.gradient, in: .rect(cornerRadius: 18))
         .overlay { RoundedRectangle(cornerRadius: 18).strokeBorder(.white.opacity(0.44)) }
         .clipShape(.rect(cornerRadius: 18))
+        .environment(\.crazyNotesTextSize, textSize)
         let renderer = ImageRenderer(content: artwork)
         renderer.scale = source.scale
         guard let image = renderer.nsImage else { return nil }

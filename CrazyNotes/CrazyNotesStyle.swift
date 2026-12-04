@@ -11,10 +11,27 @@ enum CrazyNotesType {
         CTFontManagerRegisterFontsForURL(file as CFURL, .process, nil)
     }
 
-    static func ui(_ size: CGFloat) -> Font { .custom(postScriptName, size: size) }
-
     static func native(_ size: CGFloat) -> NSFont {
         NSFont(name: postScriptName, size: size) ?? .systemFont(ofSize: size)
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var crazyNotesTextSize: NoteTextSize = .regular
+}
+
+extension View {
+    func crazyNotesFont(_ baseSize: CGFloat) -> some View {
+        modifier(CrazyNotesFont(baseSize: baseSize))
+    }
+}
+
+private struct CrazyNotesFont: ViewModifier {
+    @Environment(\.crazyNotesTextSize) private var textSize
+    let baseSize: CGFloat
+
+    func body(content: Content) -> some View {
+        content.font(.custom(CrazyNotesType.postScriptName, size: textSize.scaled(baseSize)))
     }
 }
 
@@ -125,6 +142,7 @@ struct NotePickupArea: NSViewRepresentable {
     var available = true
     let hapticsEnabled: Bool
     var excludesFloatingControls = false
+    var immediateDragHeight: CGFloat = 0
     let track: (NoteDragUpdate) -> Void
 
     func makeNSView(context: Context) -> TrackingView { TrackingView() }
@@ -132,6 +150,7 @@ struct NotePickupArea: NSViewRepresentable {
         view.available = available
         view.hapticsEnabled = hapticsEnabled
         view.excludesFloatingControls = excludesFloatingControls
+        view.immediateDragHeight = immediateDragHeight
         view.track = track
     }
 
@@ -140,13 +159,19 @@ struct NotePickupArea: NSViewRepresentable {
         var available = true
         var hapticsEnabled = true
         var excludesFloatingControls = false
+        var immediateDragHeight: CGFloat = 0
         private weak var host: NSView?
         private var anchor = CGPoint(x: 0.5, y: 0.5)
         private var detached = false
-        private lazy var gesture: PickupRecognizer = {
+        private lazy var pressGesture: PickupRecognizer = {
             let gesture = PickupRecognizer(target: self, action: #selector(update(_:)))
             gesture.minimumPressDuration = 1
             gesture.allowableMovement = 6
+            gesture.delegate = self
+            return gesture
+        }()
+        private lazy var immediateGesture: ImmediatePickupRecognizer = {
+            let gesture = ImmediatePickupRecognizer(target: self, action: #selector(update(_:)))
             gesture.delegate = self
             return gesture
         }()
@@ -155,7 +180,8 @@ struct NotePickupArea: NSViewRepresentable {
 
         override func viewWillMove(toWindow newWindow: NSWindow?) {
             if window !== newWindow {
-                host?.removeGestureRecognizer(gesture)
+                host?.removeGestureRecognizer(pressGesture)
+                host?.removeGestureRecognizer(immediateGesture)
                 host = nil
             }
             super.viewWillMove(toWindow: newWindow)
@@ -166,7 +192,8 @@ struct NotePickupArea: NSViewRepresentable {
             // Attach to the common ancestor of the paper and its native text editor.
             DispatchQueue.main.async { [weak self] in
                 guard let self, let content = window?.contentView, host !== content else { return }
-                content.addGestureRecognizer(gesture)
+                content.addGestureRecognizer(pressGesture)
+                content.addGestureRecognizer(immediateGesture)
                 host = content
             }
         }
@@ -181,13 +208,17 @@ struct NotePickupArea: NSViewRepresentable {
             if excludesFloatingControls, FloatingNoteView.coversControl(x: local.x, top: top, width: bounds.width) {
                 return false
             }
+            let wantsImmediate = top < immediateDragHeight
+            if gestureRecognizer === immediateGesture, !wantsImmediate { return false }
+            if gestureRecognizer === pressGesture, wantsImmediate { return false }
             anchor = CGPoint(x: local.x / bounds.width, y: top / bounds.height)
             detached = false
             return true
         }
 
-        @objc private func update(_ gesture: PickupRecognizer) {
-            guard let window, let start = gesture.start, let point = gesture.point else { return }
+        @objc private func update(_ gesture: NSGestureRecognizer) {
+            guard let window, let tracked = gesture as? ScreenPointGesture,
+                  let start = tracked.start, let point = tracked.point else { return }
             let pickedUp = gesture.state == .began
             let ended = gesture.state == .ended || gesture.state == .cancelled
             let offset = CGSize(width: point.x - start.x, height: start.y - point.y)
@@ -201,24 +232,62 @@ struct NotePickupArea: NSViewRepresentable {
     }
 }
 
-private final class PickupRecognizer: NSPressGestureRecognizer {
+private protocol ScreenPointGesture: AnyObject {
+    var start: CGPoint? { get }
+    var point: CGPoint? { get }
+}
+
+private final class PickupRecognizer: NSPressGestureRecognizer, ScreenPointGesture {
     private(set) var start: CGPoint?
     private(set) var point: CGPoint?
 
     override func mouseDown(with event: NSEvent) {
-        start = view?.window?.convertPoint(toScreen: event.locationInWindow)
+        // Keep the pointer in screen coordinates as the note window moves beneath it.
+        start = event.cgEvent?.unflippedLocation ?? NSEvent.mouseLocation
         point = start
         super.mouseDown(with: event)
     }
 
     override func mouseDragged(with event: NSEvent) {
-        point = view?.window?.convertPoint(toScreen: event.locationInWindow)
+        point = event.cgEvent?.unflippedLocation ?? NSEvent.mouseLocation
         super.mouseDragged(with: event)
     }
 
     override func mouseUp(with event: NSEvent) {
-        point = view?.window?.convertPoint(toScreen: event.locationInWindow)
+        point = event.cgEvent?.unflippedLocation ?? NSEvent.mouseLocation
         super.mouseUp(with: event)
+    }
+}
+
+private final class ImmediatePickupRecognizer: NSGestureRecognizer, ScreenPointGesture {
+    private(set) var start: CGPoint?
+    private(set) var point: CGPoint?
+
+    override func mouseDown(with event: NSEvent) {
+        start = event.cgEvent?.unflippedLocation ?? NSEvent.mouseLocation
+        point = start
+        super.mouseDown(with: event)
+        state = .began
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard state == .began || state == .changed else { return }
+        point = event.cgEvent?.unflippedLocation ?? NSEvent.mouseLocation
+        super.mouseDragged(with: event)
+        state = .changed
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard state == .began || state == .changed else { return }
+        point = event.cgEvent?.unflippedLocation ?? NSEvent.mouseLocation
+        super.mouseUp(with: event)
+        state = .ended
+    }
+
+    override func reset() {
+        start = nil
+        point = nil
+        super.reset()
     }
 }
 

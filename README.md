@@ -11,14 +11,14 @@ Crazy Notes is a small Mac app for jotting down thoughts without leaving what yo
 
 ## What you can do
 
-- **Keep a note in sight.** Press and hold anywhere on the note paper for one second, then drag. The note briefly grows when you pick it up. Drag it outside the library to pin it where you drop it, or click **Pin note outside** to send it to the top of your screen. The library shows **Note Pinned Outside** while you edit the floating note. Click the rocket to bring it back into the library, or use the pin to change whether the note stays above other apps.
+- **Keep a note in sight.** Drag immediately from the space above a note’s title, or press and hold anywhere else on the paper of a library or floating note for one second, then drag. The note briefly grows when you pick it up. Drag it outside the library to pin it where you drop it, or click **Pin note outside** to send it to the top of your screen. The library shows **Note Pinned Outside** while you edit the floating note. Click the rocket to bring it back into the library, or use the pin to change whether the note stays above other apps.
 - **Lock a note in the app.** Click the dark gray open lock to enable protection. The icon becomes a light gray closed lock in a glass button. Choose **Unlock** and use Touch ID or your Mac password to open the note temporarily. It locks again when you switch notes or leave the window. Click the closed lock and authenticate to turn protection off.
 - **Give a note more room.** Click **Expand note** to fill the library’s right side, then click **Restore note size** when you’re done. Drag the very top of the library to move it, or double-click there to fill the screen.
 - **Find what matters.** Choose **Recent** to sort notes by when you last edited them, or **Newest** to sort by when you created them. Each note shows the time used for sorting, with a date added for earlier days.
 - **Group related notes.** Open **Folders** to create, rename, recolor, or delete folders. Right-click a note and choose **Move to Folder** to assign it, choose **No Folder**, or pick **New Folder** at the bottom to create a folder and move the note in one step. A thin bar on the left of each assigned note shows its folder’s color. Deleting a folder keeps its notes under **All Notes**.
 - **Rename a note.** Right-click it in the library, choose **Rename Note…**, and enter the new title.
 - **Delete a note you no longer need.** Right-click it in the notes list, choose **Delete Note…**, then confirm. If the note is floating outside the library, its window closes too.
-- **Make notes easier to read.** The library and notes use Super Mellow with a little extra space between letters. Choose from ten paper colors and three text sizes.
+- **Make notes easier to read.** The library and notes use Super Mellow with a little extra space between letters. Choose from ten paper colors and adjust an individual note’s body text size from the library toolbar.
 - **Bring in a text file.** Choose **Import Text File…** from the menu bar or the File menu. Pick a `.txt` file to open its contents in a floating note. Give the note a title to keep it.
 - **Keep the library out of the way.** In the menu bar, choose **Recent Notes** to reopen one of your five most recently edited notes as a floating note. Use **Hide All Floating Notes** to clear the screen and **Show All Floating Notes** to bring them back.
 
@@ -28,7 +28,7 @@ Open Settings from the gear in the library’s bottom-left corner, the menu bar,
 
 - **General.** Record a keyboard shortcut or restore **⌘⌃S** with **Reset to Default**. Choose how to sort notes, whether to confirm before closing an untitled note, and whether to use trackpad feedback. To start at sign-in, turn on **Launch in Background at Login**. If macOS asks you to approve it, use **System Settings → Login Items & Extensions**.
 - **Floating Notes.** Choose whether new notes stay on top, which paper color to start with, and a small, medium, or large window. You can use a random paper color or automatically hide floating notes when you click outside them.
-- **Appearance.** Follow your Mac’s appearance or pick Light or Dark. Set the text size for new notes.
+- **Appearance.** Follow your Mac’s appearance or pick Light or Dark. Choose Small, Medium, or Large to resize Super Mellow text across Crazy Notes, including existing notes. The logo keeps its original size.
 - **Folders & Storage.** Manage your folders and their colors. Use **Reveal in Finder** to see your library or **Choose Folder…** to save it somewhere else.
 - **Sync through iCloud Drive.** Storage is local by default. To use iCloud Drive, choose a folder in iCloud Drive. On another Mac signed in to the same Apple Account, choose that folder and open its existing library. If iCloud finds conflicting versions, Crazy Notes keeps your edits in the window and lets you save a copy in an empty folder.
 
@@ -76,7 +76,7 @@ Open Settings from the gear in the library’s bottom-left corner, the menu bar,
 
 ### Appearance settings
 
-![Appearance settings for the theme and default note font size](Screenshots/appearance-settings.png)
+![Appearance settings for the theme and app-wide text size](Screenshots/appearance-settings.png)
 
 ### Folders and storage settings
 

@@ -48,12 +48,16 @@ enum NoteTextSize: String, CaseIterable, Codable, Identifiable {
 
     var id: Self { self }
     var name: String { rawValue.capitalized }
-    var points: Double {
+    var points: CGFloat {
         switch self {
         case .small: 15
         case .regular: 18
         case .large: 22
         }
+    }
+
+    func scaled(_ baseSize: CGFloat) -> CGFloat {
+        baseSize * points / Self.regular.points
     }
 }
 
