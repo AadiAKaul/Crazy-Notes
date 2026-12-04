@@ -62,6 +62,13 @@ enum NoteSort: String, CaseIterable, Codable, Identifiable {
 
     var id: Self { self }
     var name: String { rawValue.capitalized }
+
+    func date(for note: CrazyNote) -> Date {
+        switch self {
+        case .recent: note.modifiedAt
+        case .newest: note.createdAt
+        }
+    }
 }
 
 struct NoteFolder: Codable, Identifiable, Equatable {
@@ -343,8 +350,8 @@ final class CrazyNotesLibrary {
 
     func visibleNotes(folder id: UUID?) -> [CrazyNote] {
         notes.filter { id == nil || $0.folderID == id }.sorted { first, second in
-            let left = sort == .recent ? first.modifiedAt : first.createdAt
-            let right = sort == .recent ? second.modifiedAt : second.createdAt
+            let left = sort.date(for: first)
+            let right = sort.date(for: second)
             return left == right ? first.id.uuidString < second.id.uuidString : left > right
         }
     }

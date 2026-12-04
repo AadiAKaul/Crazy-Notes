@@ -169,7 +169,7 @@ struct LibraryView: View {
     private func noteRow(_ note: CrazyNote) -> some View {
         let rowSelected = note.id == selection
         let folder = library.folder(note.folderID)
-        let timestamp = modifiedLabel(for: note.modifiedAt)
+        let timestamp = timestampLabel(for: library.sort.date(for: note))
         return Button {
             selection = note.id
         } label: {
@@ -251,7 +251,7 @@ struct LibraryView: View {
         }
     }
 
-    private func modifiedLabel(for date: Date) -> String {
+    private func timestampLabel(for date: Date) -> String {
         let time = date.formatted(.dateTime.hour().minute())
         if Calendar.autoupdatingCurrent.isDate(date, inSameDayAs: referenceDay) { return time }
         return date.formatted(.dateTime.month(.abbreviated).day().year().hour().minute())
