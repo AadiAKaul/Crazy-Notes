@@ -89,11 +89,14 @@ struct CrazyNote: Codable, Identifiable, Equatable {
     var text = ""
     var paper = Paper.lemon
     var textSize = NoteTextSize.regular
+    var bodyStyle: NoteBodyStyle?
+    var isPinnedToTop = false
     var folderID: UUID?
     var isProtected = false
 
     private enum CodingKeys: String, CodingKey {
         case id, createdAt, modifiedAt, title, text, paper, textSize, folderID
+        case bodyStyle, isPinnedToTop
         case isProtected = "isLocked"
     }
 
@@ -119,10 +122,14 @@ struct CrazyNote: Codable, Identifiable, Equatable {
         text = try container.decodeIfPresent(String.self, forKey: .text) ?? ""
         paper = try container.decodeIfPresent(Paper.self, forKey: .paper) ?? .lemon
         textSize = try container.decodeIfPresent(NoteTextSize.self, forKey: .textSize) ?? .regular
+        bodyStyle = try container.decodeIfPresent(NoteBodyStyle.self, forKey: .bodyStyle)
+        isPinnedToTop = try container.decodeIfPresent(Bool.self, forKey: .isPinnedToTop) ?? false
         folderID = try container.decodeIfPresent(UUID.self, forKey: .folderID)
         isProtected = try container.decodeIfPresent(Bool.self, forKey: .isProtected) ?? false
     }
 
+    // Older notes only stored a size preset. Keep it until the first formatting change.
+    var effectiveStyle: NoteBodyStyle { bodyStyle ?? NoteBodyStyle(points: Int(textSize.points)) }
     var trimmedTitle: String { title.trimmingCharacters(in: .whitespacesAndNewlines) }
     var displayTitle: String { trimmedTitle.isEmpty ? "Untitled note" : trimmedTitle }
     var excerpt: String { text.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
@@ -354,6 +361,7 @@ final class CrazyNotesLibrary {
 
     func visibleNotes(folder id: UUID?) -> [CrazyNote] {
         notes.filter { id == nil || $0.folderID == id }.sorted { first, second in
+            if first.isPinnedToTop != second.isPinnedToTop { return first.isPinnedToTop }
             let left = sort.date(for: first)
             let right = sort.date(for: second)
             return left == right ? first.id.uuidString < second.id.uuidString : left > right
@@ -372,6 +380,16 @@ final class CrazyNotesLibrary {
         let note = CrazyNote(id: UUID(), createdAt: now, modifiedAt: now, paper: paper, textSize: textSize, folderID: id)
         notes.append(note)
         return note.id
+    }
+
+    func toggleListPin(_ id: UUID) {
+        // Changing list order must not count as editing the note.
+        guard let index = notes.firstIndex(where: { $0.id == id }) else { return }
+        notes[index].isPinnedToTop.toggle()
+        if savedNotes[id] != nil {
+            savedNotes[id]?.isPinnedToTop = notes[index].isPinnedToTop
+            scheduleWrite()
+        }
     }
 
     func edit(_ id: UUID, _ change: (inout CrazyNote) -> Void) {

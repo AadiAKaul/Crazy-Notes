@@ -3,12 +3,22 @@ import CoreText
 import SwiftUI
 
 enum CrazyNotesType {
-    static let postScriptName = "SuperMellow-Regular"
+    static let postScriptName = "Monoid-Regular"
+    static let logoPostScriptName = "SuperMellow-Regular"
     static let letterSpacing: CGFloat = 0.22
 
     static func register() {
-        guard let file = Bundle.main.url(forResource: postScriptName, withExtension: "ttf") else { return }
-        CTFontManagerRegisterFontsForURL(file as CFURL, .process, nil)
+        let resources = [
+            logoPostScriptName,
+            "MonoidRegular-lxnB0",
+            "MonoidBold-1jwXB",
+            "MonoidOblique-R9VX6",
+            "MonoidRetina-nA8Y0"
+        ]
+        for name in resources {
+            guard let file = Bundle.main.url(forResource: name, withExtension: "ttf") else { continue }
+            CTFontManagerRegisterFontsForURL(file as CFURL, .process, nil)
+        }
     }
 
     static func native(_ size: CGFloat) -> NSFont {
@@ -38,7 +48,7 @@ private struct CrazyNotesFont: ViewModifier {
 struct CrazyNotesWordmark: View {
     private static let title = "Crazy Notes"
     private static let artwork: (letters: [Path], size: CGSize) = {
-        let font = CTFontCreateWithName(CrazyNotesType.postScriptName as CFString, 25, nil)
+        let font = CTFontCreateWithName(CrazyNotesType.logoPostScriptName as CFString, 25, nil)
         var letters: [CGPath] = []
         var x: CGFloat = 2
 
@@ -242,6 +252,9 @@ private final class PickupRecognizer: NSPressGestureRecognizer, ScreenPointGestu
     private(set) var point: CGPoint?
 
     override func mouseDown(with event: NSEvent) {
+        // NSPressGestureRecognizer delays the editor's mouseDown until the hold fails.
+        // Place the caret now using the original click, before the pointer can move.
+        positionNoteCaret(for: event)
         // Keep the pointer in screen coordinates as the note window moves beneath it.
         start = event.cgEvent?.unflippedLocation ?? NSEvent.mouseLocation
         point = start

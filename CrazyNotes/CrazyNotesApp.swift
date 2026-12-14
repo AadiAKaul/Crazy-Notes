@@ -22,6 +22,11 @@ final class LibraryPresentation {
     var floatingNotes: Set<UUID> = []
 }
 
+private struct DockedNote: Codable {
+    let frame: CGRect
+    let pinned: Bool
+}
+
 @MainActor
 final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation, NSMenuDelegate {
     private let library: CrazyNotesLibrary
@@ -34,6 +39,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
     private var libraryWindow: NSWindow?
     private var settingsWindow: NSWindow?
     private var notes: [UUID: FloatingNoteController] = [:]
+    // Keep window positions local to this Mac, even when the library is shared.
+    private var docked: [UUID: DockedNote] = [:] {
+        didSet {
+            if docked.isEmpty { preferences.removeObject(forKey: "dockedNotes") }
+            else if let data = try? JSONEncoder().encode(docked) { preferences.set(data, forKey: "dockedNotes") }
+        }
+    }
     private var shortcut: GlobalShortcut?
     private var launchedAtLogin = false
 
@@ -83,12 +95,17 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         CrazyNotesType.register()
+        if let data = preferences.data(forKey: "dockedNotes"),
+           let saved = try? JSONDecoder().decode([UUID: DockedNote].self, from: data) {
+            docked = saved.filter { library.note($0.key) != nil }
+        }
         configureMenus()
         registerShortcut(settingsModel.shortcut, restoring: true)
         applyTheme()
         monitorOutsideClicks()
         library.onExternalReload = { [weak self] in
             guard let self else { return }
+            docked = docked.filter { self.library.note($0.key) != nil }
             for (id, note) in Array(notes) where library.note(id) == nil {
                 note.closeDeletedNote()
             }
@@ -201,8 +218,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
         let importItem = actionItem("Import Text File…", #selector(importTextFile))
         importItem.identifier = NSUserInterfaceItemIdentifier("status-import-text")
         menu.addItem(importItem)
-        let visible = notes.values.contains(where: \.isVisible)
-        let toggle = actionItem(visible ? "Hide All Floating Notes" : "Show All Floating Notes", #selector(toggleFloatingNotes))
+        let toggle = actionItem(canShowNotes ? "Show All Floating Notes" : "Hide All Floating Notes",
+                                #selector(toggleFloatingNotes))
         menu.addItem(toggle)
         menu.addItem(.separator())
         let settingsItem = actionItem("Settings…", #selector(showSettings), key: ",")
@@ -216,12 +233,28 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
         showFloatingNote(id)
     }
 
+    private var canShowNotes: Bool {
+        !docked.isEmpty || notes.isEmpty || notes.values.contains { !$0.isVisible }
+    }
+
     @objc private func toggleFloatingNotes() {
-        if notes.values.contains(where: \.isVisible) {
-            hideFloatingNotes()
-        } else {
-            for note in notes.values { note.reveal() }
+        guard canShowNotes else { hideFloatingNotes(); return }
+        for id in Array(docked.keys) {
+            guard library.note(id) != nil else { docked.removeValue(forKey: id); continue }
+            _ = floatingNote(id)
         }
+        for note in notes.values { note.reveal() }
+    }
+
+    private func dockAllNotes(from source: UUID) {
+        guard library.flush() else { return }
+        // Closing a returned panel removes it from notes. Work from a snapshot.
+        var saved = docked
+        for (id, controller) in Array(notes) {
+            if let placement = controller.dock(textSize: settingsModel.textSize) { saved[id] = placement }
+        }
+        docked = saved
+        presentation.returnedNote = (source, UUID())
     }
 
     private func hideFloatingNotes() {
@@ -418,6 +451,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
                 alert.addButton(withTitle: "Cancel")
                 guard alert.runModal() == .alertFirstButtonReturn else { return }
                 try library.switchLocation(to: target, openingExisting: true)
+                docked.removeAll()
                 for note in Array(notes.values) { note.closeDeletedNote() }
             } else {
                 try library.switchLocation(to: target, openingExisting: false)
@@ -439,7 +473,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
         alert.informativeText = """
         • Press \(settingsModel.shortcut.label) from any app to open a floating sticky note.
         • Use Touch ID or your Mac password to open a locked note temporarily or turn its lock off.
-        • Press and hold a note for one second, then drag it to move it.
+        • Drag above the title to move a note immediately, or hold the paper for one second before dragging.
+        • Right-click a note in the list and choose Pin to Top to keep it first in its folder and All Notes.
+        • Click Format Text in the library to change the font, size, color and bold style of the note body.
+        • Type an asterisk and a space on an empty line to make a bullet.
+        • Click the three rockets to return all floating notes. Choose Show All Floating Notes to restore their positions.
         • Use Folders in the library sidebar to create, rename, recolor, or delete folders.
         • Open Settings from the gear in the lower-left corner or with ⌘,.
         """
@@ -468,7 +506,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
     }
 
     @objc func validateMenuItem(_ item: NSMenuItem) -> Bool {
-        item.action != #selector(toggleFloatingNotes) || !notes.isEmpty
+        item.action != #selector(toggleFloatingNotes) || !notes.isEmpty || !docked.isEmpty
     }
 
     private func menuItem(_ title: String, action: Selector?, key: String = "") -> NSMenuItem {
@@ -639,6 +677,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
         delete.keyEquivalent = ""
         alert.beginSheetModal(for: window) { [weak self] response in
             guard response == .alertSecondButtonReturn, let self, library.deleteNote(id) else { return }
+            docked.removeValue(forKey: id)
             notes[id]?.closeDeletedNote()
         }
     }
@@ -687,8 +726,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
     }
 
     private func pinFromLibrary(_ id: UUID, source: NoteFlight.Source?) {
-        if let existing = notes[id] {
-            existing.show()
+        if notes[id] != nil || docked[id] != nil {
+            showFloatingNote(id)
             return
         }
         guard let note = library.note(id) else { return }
@@ -705,11 +744,17 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
         let controller = FloatingNoteController(library: library, settings: settingsModel, noteID: id, offset: notes.count,
                                                 onReturn: { [weak self] panel in
             self?.returnToLibrary(id, from: panel)
+        }, onReturnAll: { [weak self] in
+            self?.dockAllNotes(from: id)
         }, onClose: { [weak self] in
             self?.notes.removeValue(forKey: id)
             self?.presentation.floatingNotes.remove(id)
         })
         notes[id] = controller
+        if let saved = docked.removeValue(forKey: id) {
+            library.relock(id)
+            controller.restore(saved)
+        }
         presentation.floatingNotes.insert(id)
         return controller
     }
@@ -800,6 +845,7 @@ final class NotePanel: NSPanel {
 
     override func becomeKey() {
         super.becomeKey()
+        if NSApp.currentEvent?.type == .leftMouseDown { return }
         if (firstResponder == nil || firstResponder === self),
            let initialFirstResponder, initialFirstResponder.window === self {
             makeFirstResponder(initialFirstResponder)
@@ -819,9 +865,10 @@ final class FloatingNoteController: NSObject, NSWindowDelegate {
     private var isFollowingDrag = false
     private var pickupOrigin: CGPoint?
     private var isTransitioning = false
+    private var isReturning = false
 
     init(library: CrazyNotesLibrary, settings: SettingsModel, noteID: UUID, offset: Int,
-         onReturn: @escaping (NotePanel) -> Void, onClose: @escaping () -> Void) {
+         onReturn: @escaping (NotePanel) -> Void, onReturnAll: @escaping () -> Void, onClose: @escaping () -> Void) {
         self.library = library
         self.noteID = noteID
         self.onClose = onClose
@@ -848,6 +895,7 @@ final class FloatingNoteController: NSObject, NSWindowDelegate {
             close: { [weak self] in self?.closeNote() },
             updatePin: { [weak self] in self?.applyPin() },
             returnToLibrary: { [weak self] in self?.returnNote() },
+            returnAllToLibrary: onReturnAll,
             discard: { [weak self] in self?.discardNote() },
             move: { [weak self] update in self?.movePanel(update) }
         ))
@@ -870,7 +918,48 @@ final class FloatingNoteController: NSObject, NSWindowDelegate {
 
     func reveal() {
         isHidden = false
-        if !isTransitioning { panel.orderFrontRegardless() }
+        if !isReturning { panel.orderFrontRegardless() }
+    }
+
+    fileprivate func dock(textSize: NoteTextSize) -> DockedNote? {
+        guard !isReturning else { return nil }
+        isReturning = true
+        let placement = DockedNote(frame: panel.frame, pinned: windowState.pinned)
+        library.relock(noteID)
+        if isVisible, !isTransitioning, let screen = panel.screen, let content = panel.contentView,
+           let source = NoteFlight.source(of: content), let note = library.note(noteID),
+           let snapshot = NoteFlight.snapshot(from: source, library: library, note: note,
+                                              textSize: textSize, floating: true) {
+            let area = screen.visibleFrame
+            let target: CGPoint
+            if area.minX > screen.frame.minX {
+                target = CGPoint(x: area.minX, y: area.midY)
+            } else if area.maxX < screen.frame.maxX {
+                target = CGPoint(x: area.maxX, y: area.midY)
+            } else {
+                target = CGPoint(x: area.midX, y: area.minY)
+            }
+            NoteFlight.play(snapshot, to: CGRect(x: target.x - 8, y: target.y - 8, width: 16, height: 16),
+                            fadesOut: true) {}
+        }
+        // Bypass the discard action. Untitled drafts stay in the library.
+        panel.orderOut(nil)
+        panel.close()
+        return placement
+    }
+
+    fileprivate func restore(_ placement: DockedNote) {
+        windowState.pinned = placement.pinned
+        applyPin()
+        var frame = placement.frame
+        let midpoint = CGPoint(x: frame.midX, y: frame.midY)
+        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(midpoint) }) ?? NSScreen.main else { return }
+        let area = screen.visibleFrame
+        frame.size.width = min(area.width, max(panel.contentMinSize.width, frame.width))
+        frame.size.height = min(area.height, max(panel.contentMinSize.height, frame.height))
+        frame.origin.x = min(max(frame.minX, area.minX), area.maxX - frame.width)
+        frame.origin.y = min(max(frame.minY, area.minY), area.maxY - frame.height)
+        panel.setFrame(frame, display: false)
     }
 
     func hide() {
@@ -896,9 +985,9 @@ final class FloatingNoteController: NSObject, NSWindowDelegate {
         panel.orderFrontRegardless()
         // Let macOS place the panel in the current window group before choosing the landing frame.
         DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
+            guard let self, !isReturning else { return }
             NoteFlight.play(snapshot, to: panel.frame) { [weak self] in
-                guard let self else { return }
+                guard let self, !isReturning else { return }
                 if !isHidden { panel.makeKey() }
                 panel.alphaValue = 1
                 panel.ignoresMouseEvents = false
@@ -948,6 +1037,7 @@ final class FloatingNoteController: NSObject, NSWindowDelegate {
         guard !isTransitioning, let note = library.note(noteID),
               note.trimmedTitle.isEmpty || library.flush() else { return }
         library.relock(noteID)
+        isReturning = true
         isTransitioning = true
         onReturn(panel)
     }
@@ -1031,6 +1121,11 @@ enum NoteFlight {
                     flightSymbol { RocketGlyph().fill(style: FillStyle(eoFill: true)).frame(width: 16, height: 16) }
                     flightSymbol { Image(systemName: "pin.fill") }
                 }
+                .overlay(alignment: .topTrailing) {
+                    flightSymbol { ThreeRockets() }
+                        .offset(x: -FloatingNoteView.secondRow, y: FloatingNoteView.secondRow)
+                }
+                .padding(.bottom, FloatingNoteView.secondRow)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 7)
             }

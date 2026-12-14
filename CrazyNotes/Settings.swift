@@ -199,7 +199,9 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 0) {
                 Text(page.rawValue)
                     .crazyNotesFont(30)
-                    .tracking(1.25)
+                    .tracking(CrazyNotesType.letterSpacing)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
                     .foregroundStyle(SettingsPalette.textPrimary)
                     .accessibilityAddTraits(.isHeader)
                     .padding(.horizontal, 26)
@@ -222,6 +224,7 @@ struct SettingsView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .frame(width: Self.size.width, height: Self.size.height)
+        .crazyNotesFont(13)
         .overlay(alignment: .top) {
             WindowDragArea(zoom: false)
                 .frame(height: 34)
@@ -261,11 +264,11 @@ struct SettingsView: View {
                                 .foregroundStyle(option.tint)
                                 .frame(width: 22, alignment: .center)
                             Text(option.rawValue)
-                                .crazyNotesFont(17.5)
-                                .tracking(1.45)
+                                .crazyNotesFont(16)
+                                .tracking(CrazyNotesType.letterSpacing)
                                 .foregroundStyle(isSelected ? SettingsPalette.textPrimary : Color.white.opacity(0.84))
                                 .lineLimit(1)
-                                .minimumScaleFactor(0.92)
+                                .minimumScaleFactor(0.82)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 12)
@@ -428,7 +431,7 @@ struct SettingsView: View {
 
                     HStack {
                         Text("Choose a random color for each new note")
-                            .font(.system(size: 13.5, weight: .regular))
+                            .crazyNotesFont(13.5)
                             .foregroundStyle(SettingsPalette.textPrimary)
                         Spacer()
                         Toggle("Choose a random color for each new note", isOn: Binding(
@@ -508,7 +511,7 @@ struct SettingsView: View {
                 let path = library.location.deletingLastPathComponent().path(percentEncoded: false)
                 SettingsRow("Save Location") {
                     Text(library.usesDefaultFolder ? "Default local folder" : (path as NSString).abbreviatingWithTildeInPath)
-                        .font(.system(size: 12.5))
+                        .crazyNotesFont(12.5)
                         .foregroundStyle(SettingsPalette.textSecondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -582,7 +585,8 @@ private struct SettingsRow<Control: View>: View {
     var body: some View {
         HStack(spacing: 12) {
             Text(label)
-                .font(.system(size: 13.5, weight: .regular))
+                .crazyNotesFont(13.5)
+                .fixedSize(horizontal: false, vertical: true)
                 .foregroundStyle(SettingsPalette.textPrimary)
             Spacer(minLength: 12)
             control
@@ -612,7 +616,7 @@ private struct SettingsFootnote: View {
 
     var body: some View {
         Text(text)
-            .font(.system(size: 12))
+            .crazyNotesFont(12)
             .foregroundStyle(color)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 16)
@@ -623,7 +627,7 @@ private struct SettingsFootnote: View {
 private struct SettingsGlassButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 13, weight: .medium))
+            .crazyNotesFont(13)
             .lineLimit(1)
             .fixedSize(horizontal: true, vertical: false)
             .foregroundStyle(SettingsPalette.textPrimary)
@@ -681,6 +685,7 @@ private struct VisualEffectGlassView: NSViewRepresentable {
 }
 
 struct ShortcutRecorder: NSViewRepresentable {
+    @Environment(\.crazyNotesTextSize) private var textSize
     let label: String
     let onSelect: (NoteShortcut) -> Void
     let onRecording: (Bool) -> Void
@@ -689,7 +694,6 @@ struct ShortcutRecorder: NSViewRepresentable {
         let button = RecorderButton()
         button.isBordered = false
         button.wantsLayer = true
-        button.font = .systemFont(ofSize: 13, weight: .medium)
         button.target = button
         button.action = #selector(RecorderButton.start)
         button.setAccessibilityLabel("Record global shortcut")
@@ -699,6 +703,7 @@ struct ShortcutRecorder: NSViewRepresentable {
     }
 
     func updateNSView(_ button: RecorderButton, context: Context) {
+        button.font = CrazyNotesType.native(textSize.scaled(13))
         button.savedLabel = label
         button.onSelect = onSelect
         button.onRecording = onRecording
@@ -718,7 +723,7 @@ struct ShortcutRecorder: NSViewRepresentable {
             let paragraph = NSMutableParagraphStyle()
             paragraph.alignment = .center
             attributedTitle = NSAttributedString(string: text, attributes: [
-                .font: NSFont.systemFont(ofSize: 13, weight: .medium),
+                .font: font ?? CrazyNotesType.native(13),
                 .foregroundColor: NSColor.white.withAlphaComponent(0.95),
                 .kern: 1.1,
                 .paragraphStyle: paragraph

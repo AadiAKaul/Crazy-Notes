@@ -16,7 +16,7 @@ struct LibraryView: View {
     @State private var folderID: UUID?
     @State private var showsFolders = false
     @State private var showsSort = false
-    @State private var showsTextSizes = false
+    @State private var showsFormatting = false
     @State private var turnOffLockRequest = 0
     @State private var expanded = false
     @State private var pickup = 0
@@ -55,7 +55,15 @@ struct LibraryView: View {
         }
         .onChange(of: selection) { previous, _ in
             if let previous { library.relock(previous) }
+            dismissNoteOptions()
+            showsSort = false
             resetCardPosition()
+        }
+        .onChange(of: selectedIsOutside || selectedIsLocked) { _, unavailable in
+            if unavailable { dismissNoteOptions() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { event in
+            if event.object is NotePanel { dismissNoteOptions() }
         }
         .onChange(of: expanded) { _, _ in resetCardPosition() }
         .onChange(of: presentation.returnedNote?.request, initial: true) { _, _ in
@@ -146,16 +154,21 @@ struct LibraryView: View {
                 .accessibilityIdentifier("new-note")
             }
 
-            ScrollView {
-                LazyVStack(spacing: 7) {
-                    ForEach(notes) { note in
-                        noteRow(note)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(spacing: 7) {
+                        ForEach(notes) { note in
+                            noteRow(note)
+                        }
                     }
+                    .padding(.vertical, 4)
                 }
-                .padding(.vertical, 4)
+                .scrollIndicators(.automatic)
+                .accessibilityIdentifier("notes-list")
+                .onChange(of: selection) { _, id in
+                    if let id { proxy.scrollTo(id) }
+                }
             }
-            .scrollIndicators(.automatic)
-            .accessibilityIdentifier("notes-list")
             if let error = library.storageError {
                 Text(error).crazyNotesFont(15).foregroundStyle(.red)
                     .fixedSize(horizontal: false, vertical: true)
@@ -176,6 +189,12 @@ struct LibraryView: View {
         } label: {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 5) {
+                    if note.isPinnedToTop {
+                        Image(systemName: "pin.fill")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(ink.opacity(0.75))
+                            .accessibilityHidden(true)
+                    }
                     if library.isLocked(note) {
                         Image(systemName: "lock.fill")
                             .font(.system(size: 11, weight: .medium))
@@ -206,7 +225,7 @@ struct LibraryView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(note.displayTitle)
-        .accessibilityValue(timestamp)
+        .accessibilityValue(note.isPinnedToTop ? "Pinned, \(timestamp)" : timestamp)
         .accessibilityHint(folder.map { "In \($0.name)" } ?? "")
         .accessibilityAddTraits(rowSelected ? .isSelected : [])
         .background(.white.opacity(rowSelected ? (colorScheme == .dark ? 0.14 : 0.72) : 0), in: .rect(cornerRadius: 12))
@@ -228,6 +247,10 @@ struct LibraryView: View {
         }
         .shadow(color: .black.opacity(rowSelected ? 0.10 : 0), radius: 8, y: 4)
         .contextMenu {
+            Button(note.isPinnedToTop ? "Unpin from Top" : "Pin to Top",
+                   systemImage: note.isPinnedToTop ? "pin.slash" : "pin") {
+                library.toggleListPin(note.id)
+            }
             Button("Rename Note…", systemImage: "pencil") { renameNote(note.id) }
             Menu("Move to Folder", systemImage: "folder") {
                 Section {
@@ -267,6 +290,18 @@ struct LibraryView: View {
                 .zIndex(1)
 
             if let note = selected {
+                if showsFormatting, !selectedIsOutside, !selectedIsLocked {
+                    NoteFormatBar(style: Binding(
+                        get: { library.note(note.id)?.effectiveStyle ?? note.effectiveStyle },
+                        set: { style in
+                            guard selection == note.id, !selectedIsOutside, !selectedIsLocked else { return }
+                            library.edit(note.id) { $0.bodyStyle = style }
+                        }
+                    ))
+                    .id(note.id)
+                    .padding(.horizontal, 12)
+                    .padding(.top, 6)
+                }
                 GeometryReader { area in
                     let size = CGSize(width: expanded ? area.size.width - 20 : min(area.size.width - 40, 410),
                                       height: expanded ? area.size.height - 20 : min(area.size.height - 42, 352))
@@ -362,6 +397,14 @@ struct LibraryView: View {
         .allowsHitTesting(false)
     }
 
+    private func dismissNoteOptions() {
+        guard showsFormatting else { return }
+        showsFormatting = false
+        if NSColorPanel.sharedColorPanelExists, NSColorPanel.shared.isVisible {
+            NSColorPanel.shared.orderOut(nil)
+        }
+    }
+
     private func resetCardPosition() {
         cardOffset = .zero
         restOffset = .zero
@@ -381,20 +424,12 @@ struct LibraryView: View {
             Rectangle().fill(ink.opacity(0.18)).frame(width: 1, height: 20)
                 .padding(.horizontal, 2)
 
-            toolButton("textformat", "Text size") { showsTextSizes.toggle() }
-                .disabled(selection == nil || selectedIsOutside || selectedIsLocked)
-                .popover(isPresented: $showsTextSizes, arrowEdge: .bottom) {
-                    VStack(spacing: 2) {
-                        ForEach(NoteTextSize.allCases) { size in
-                            PopoverRow(title: size.name, selected: selected?.textSize == size) {
-                                if let selection { library.edit(selection) { $0.textSize = size } }
-                                showsTextSizes = false
-                            }
-                        }
-                    }
-                    .padding(8)
-                    .frame(width: 148)
-                }
+            toolButton("textformat", "Format Text", color: showsFormatting ? .accentColor : ink.opacity(0.70)) {
+                if showsFormatting { dismissNoteOptions() } else { showsFormatting = true }
+            }
+            .accessibilityIdentifier("format-note")
+            .accessibilityAddTraits(showsFormatting ? .isSelected : [])
+            .disabled(selection == nil || selectedIsOutside || selectedIsLocked)
 
             let protected = selected?.isProtected == true
             toolButton(NoteProtectionIcon.symbol(protected), NoteProtectionIcon.label(protected),
