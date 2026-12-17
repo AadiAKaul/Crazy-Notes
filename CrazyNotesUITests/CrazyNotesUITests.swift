@@ -68,15 +68,25 @@ final class CrazyNotesUITests: XCTestCase {
         XCTAssertTrue(pin.waitForExistence(timeout: 5))
         XCTAssertEqual(note.buttons["return-all-notes"].label, "Hide All")
         let finder = XCUIApplication(bundleIdentifier: "com.apple.finder")
+        // Returning to the library must not replace Finder as the pin target.
+        finder.activate()
+        app.activate()
         pin.click()
         XCTAssertTrue(pin.wait(for: \.label, toEqual: "Pin note", timeout: 4))
         finder.activate()
-        XCTAssertTrue(note.waitForNonExistence(timeout: 4))
-        app.activate()
         XCTAssertTrue(pin.waitForExistence(timeout: 4))
-        pin.click()
-        XCTAssertTrue(pin.wait(for: \.label, toEqual: "Unpin note", timeout: 4))
+        app.activate()
+        XCTAssertTrue(note.waitForNonExistence(timeout: 4))
         finder.activate()
+        XCTAssertTrue(pin.waitForExistence(timeout: 4))
+        // XCUIElement.click activates Crazy Notes, hiding the attached panel.
+        // Click the visible pin while Finder remains the active application.
+        let frame = pin.frame
+        let origin = finder.frame.origin
+        finder.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: frame.midX - origin.x, dy: frame.midY - origin.y)).click()
+        XCTAssertTrue(pin.wait(for: \.label, toEqual: "Unpin note", timeout: 4))
+        app.activate()
         XCTAssertTrue(pin.waitForExistence(timeout: 4))
     }
 

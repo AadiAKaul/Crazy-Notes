@@ -51,7 +51,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
     }
     private var shortcut: GlobalShortcut?
     private var launchedAtLogin = false
-    private var lastRegularApp: NSRunningApplication?
+    private var lastExternalApp: NSRunningApplication?
 
     override init() {
         #if DEBUG
@@ -107,9 +107,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
         registerShortcut(settingsModel.shortcut, restoring: true)
         applyTheme()
         monitorOutsideClicks()
-        if let front = NSWorkspace.shared.frontmostApplication, front.activationPolicy == .regular {
-            lastRegularApp = front
-        }
+        rememberExternalApp(NSWorkspace.shared.frontmostApplication)
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(activeAppChanged),
             name: NSWorkspace.didActivateApplicationNotification, object: nil)
         library.onExternalReload = { [weak self] in
@@ -249,25 +247,30 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
         showFloatingNote(id)
     }
 
-    private func currentRegularApp() -> NSRunningApplication? {
-        if NSApp.isActive { return NSRunningApplication.current }
-        if let front = NSWorkspace.shared.frontmostApplication, front.activationPolicy == .regular {
-            lastRegularApp = front
-            return front
-        }
-        return lastRegularApp ?? NSWorkspace.shared.frontmostApplication
+    // The library or a panel may acquire focus before the pin's action runs.
+    // Only external app activations can change the destination of a new pin.
+    private func rememberExternalApp(_ app: NSRunningApplication?) {
+        guard let app, app.activationPolicy == .regular, !app.isTerminated,
+              app.processIdentifier != ProcessInfo.processInfo.processIdentifier,
+              let id = app.bundleIdentifier, !id.isEmpty, id != Bundle.main.bundleIdentifier else { return }
+        lastExternalApp = app
+    }
+
+    private func pinTarget() -> NSRunningApplication? {
+        rememberExternalApp(NSWorkspace.shared.frontmostApplication)
+        guard let app = lastExternalApp, !app.isTerminated else { return nil }
+        return app
     }
 
     @objc private func activeAppChanged(_ notification: Notification) {
         guard let active = (notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)
             ?? NSWorkspace.shared.frontmostApplication,
             active.activationPolicy == .regular else { return }
-        lastRegularApp = active
+        rememberExternalApp(active)
         syncAttachedNotes(activeBundleID: active.bundleIdentifier)
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
-        lastRegularApp = NSRunningApplication.current
         syncAttachedNotes(activeBundleID: Bundle.main.bundleIdentifier)
     }
 
@@ -520,7 +523,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
         • Right-click a note in the list and choose Pin to Top to keep it first in its folder and All Notes.
         • Click Format Text in the library to change the font, size, color and bold style of the note body.
         • Type an asterisk and a space on an empty line to make a bullet.
-        • Unpin a floating note to keep it with the current app. Pin it again to show it above all apps.
+        • Unpin a floating note to follow the last other app you used. Pin it again to show it above all apps.
         • Click Hide All (three small rockets) to return all floating notes. Choose Show All Floating Notes to restore their positions.
         • Use Folders in the library sidebar to create, rename, recolor, or delete folders.
         • Open Settings from the gear in the lower-left corner or with ⌘,.
@@ -792,7 +795,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
     private func floatingNote(_ id: UUID) -> FloatingNoteController {
         if let existing = notes[id] { return existing }
         let controller = FloatingNoteController(library: library, settings: settingsModel, noteID: id, offset: notes.count,
-                                                currentApp: { [weak self] in self?.currentRegularApp() },
+                                                currentApp: { [weak self] in self?.pinTarget() },
                                                 onReturn: { [weak self] panel in
             self?.returnToLibrary(id, from: panel)
         }, onReturnAll: { [weak self] in
@@ -1010,12 +1013,14 @@ final class FloatingNoteController: NSObject, NSWindowDelegate {
     }
 
     fileprivate func restore(_ placement: NotePlacement) {
-        attachedBundleID = placement.attachedBundleID
+        // Repair self-pins saved by older versions without losing the note.
+        let selfPin = placement.attachedBundleID != nil && placement.attachedBundleID == Bundle.main.bundleIdentifier
+        attachedBundleID = selfPin ? nil : placement.attachedBundleID
         if let id = attachedBundleID {
             windowState.attachedName = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id)?
                 .deletingPathExtension().lastPathComponent ?? id
         }
-        windowState.pinned = placement.pinned
+        windowState.pinned = selfPin || placement.pinned
         applyPin()
         var frame = placement.frame
         let midpoint = CGPoint(x: frame.midX, y: frame.midY)
@@ -1125,15 +1130,24 @@ final class FloatingNoteController: NSObject, NSWindowDelegate {
     private func changePin() {
         let target = windowState.pinned ? nil : currentApp()
         attachedBundleID = target?.bundleIdentifier
-        windowState.attachedName = target?.localizedName
+        windowState.awaitingExternalApp = !windowState.pinned && attachedBundleID == nil
+        windowState.attachedName = target?.localizedName ?? attachedBundleID
         applyPin()
     }
 
     // A nonactivating panel can follow its host without taking keyboard focus.
     // Ordering it out here must not change the user's explicit Hide All state.
     func syncWithActiveApp(activeBundleID: String? = nil) {
-        guard let attachedBundleID, !isHidden, !isReturning, !isTransitioning else { return }
-        let current = activeBundleID ?? currentApp()?.bundleIdentifier
+        guard !isHidden, !isReturning, !isTransitioning else { return }
+        let current = activeBundleID ?? NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        if windowState.awaitingExternalApp, let current, current != Bundle.main.bundleIdentifier,
+           let target = currentApp(), target.bundleIdentifier == current {
+            attachedBundleID = current
+            windowState.attachedName = target.localizedName ?? current
+            windowState.awaitingExternalApp = false
+            applyPin()
+        }
+        guard let attachedBundleID else { return }
         if current == attachedBundleID {
             panel.orderFrontRegardless()
         } else if panel.isVisible {
@@ -1143,7 +1157,7 @@ final class FloatingNoteController: NSObject, NSWindowDelegate {
     }
 
     private func applyPin() {
-        let floating = windowState.pinned || attachedBundleID != nil
+        let floating = windowState.pinned || windowState.awaitingExternalApp || attachedBundleID != nil
         panel.level = floating ? .floating : .normal
         panel.collectionBehavior = floating ? [.canJoinAllSpaces, .fullScreenAuxiliary] : []
     }

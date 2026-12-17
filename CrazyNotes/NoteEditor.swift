@@ -432,6 +432,7 @@ private final class NoteTitleTextView: CrazyNoteTextView {
 final class FloatingNoteState {
     var pinned = true
     var attachedName: String?
+    var awaitingExternalApp = false
     var showsWarning = false
     var skipFutureWarnings = false
     var focusRequest = 0
@@ -489,7 +490,8 @@ struct FloatingNoteView: View {
                                   label: state.pinned ? "Unpin note" : "Pin note",
                                   action: { state.pinned.toggle(); updatePin() },
                                   highlighted: state.pinned,
-                                  tooltip: state.pinned ? "Unpin note to keep it with the current app" :
+                                  tooltip: state.pinned ? "Follow the last app you used outside Crazy Notes" :
+                                    state.awaitingExternalApp ? "Switch to the app this note should follow" :
                                     state.attachedName.map { "Following " + $0 + " · Pin above all apps" })
                             .accessibilityIdentifier("pin-note")
                     }
