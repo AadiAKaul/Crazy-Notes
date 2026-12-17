@@ -57,6 +57,29 @@ final class CrazyNotesUITests: XCTestCase {
         }
     }
 
+    func testAppSpecificPin() throws {
+        _ = try seedLibrary()
+        app.launch()
+        let library = app.windows["Crazy Notes"]
+        XCTAssertTrue(library.waitForExistence(timeout: 8))
+        library.buttons["float-note"].click()
+        let note = app.windows["Sticky Note"]
+        let pin = note.buttons["pin-note"]
+        XCTAssertTrue(pin.waitForExistence(timeout: 5))
+        XCTAssertEqual(note.buttons["return-all-notes"].label, "Hide All")
+        let finder = XCUIApplication(bundleIdentifier: "com.apple.finder")
+        pin.click()
+        XCTAssertTrue(pin.wait(for: \.label, toEqual: "Pin note", timeout: 4))
+        finder.activate()
+        XCTAssertTrue(note.waitForNonExistence(timeout: 4))
+        app.activate()
+        XCTAssertTrue(pin.waitForExistence(timeout: 4))
+        pin.click()
+        XCTAssertTrue(pin.wait(for: \.label, toEqual: "Unpin note", timeout: 4))
+        finder.activate()
+        XCTAssertTrue(pin.waitForExistence(timeout: 4))
+    }
+
     func testGlobalShortcutFocusPinAndTitledSave() {
         app.launch()
         XCTAssertTrue(app.windows["Crazy Notes"].waitForExistence(timeout: 8))
@@ -81,7 +104,7 @@ final class CrazyNotesUITests: XCTestCase {
         let pin = note.buttons["pin-note"]
         XCTAssertEqual(pin.label, "Unpin note")
         pin.click()
-        XCTAssertEqual(pin.label, "Pin note")
+        XCTAssertTrue(pin.wait(for: \.label, toEqual: "Pin note", timeout: 4))
         pin.click()
 
         let title = note.textFields["note-title"]
@@ -799,6 +822,7 @@ final class CrazyNotesUITests: XCTestCase {
     }
 
     private func attach(_ element: XCUIElement, name: String) {
+        Thread.sleep(forTimeInterval: 0.7) // Let the floating panel finish its arrival animation.
         let screenshot = XCTAttachment(screenshot: element.screenshot())
         screenshot.name = name
         screenshot.lifetime = .keepAlways

@@ -11,19 +11,21 @@ Crazy Notes is a small Mac app for jotting down thoughts without leaving what yo
 
 ## What you can do
 
-- **Keep a note in sight.** Drag immediately from the space above a note’s title, or press and hold anywhere else on the paper of a library or floating note for one second, then drag. The note briefly grows when you pick it up. Drag it outside the library to pin it where you drop it, or click **Pin note outside** to send it to the top of your screen. The library shows **Note Pinned Outside** while you edit the floating note. Click the rocket to bring it back into the library, or use the pin to change whether the note stays above other apps.
+- **Keep a note in sight.** Drag immediately from the space above a note’s title, or press and hold anywhere else on the paper of a library or floating note for one second, then drag. The note briefly grows when you pick it up. Drag it outside the library to pin it where you drop it, or click **Pin note outside** to send it to the top of your screen. The library shows **Note Pinned Outside** while you edit the floating note. Click the rocket to bring it back into the library.
+- **Keep a note with one app.** While working in an app, click the filled pin on a floating note. The note hides when you switch away and returns when you come back. Hover over the outline pin to see which app it follows. Click it again to keep the note above all apps. Crazy Notes remembers the app when you reopen a saved floating note.
 - **Lock a note in the app.** Click the dark gray open lock to enable protection. The icon becomes a light gray closed lock in a glass button. Choose **Unlock** and use Touch ID or your Mac password to open the note temporarily. It locks again when you switch notes or leave the window. Click the closed lock and authenticate to turn protection off.
-- **Give a note more room.** Click **Expand note** to fill the library’s right side, then click **Restore note size** when you’re done. Drag the very top of the library to move it, or double-click there to fill the screen.
+- **Give a note more room.** Move the pointer over any corner of a floating note or a note in the library. When the diagonal arrow appears, click and drag to resize the note. The opposite corner stays in place. Click **Expand note** to fill the library’s right side, then click **Restore note size** when you’re done. Drag the very top of the library to move it, or double-click there to fill the screen.
 - **Find what matters.** Choose **Recent** to sort notes by when you last edited them, or **Newest** to sort by when you created them. Each note shows the time used for sorting, with a date added for earlier days.
 - **Keep important notes first.** Right-click a note in the list and choose **Pin to Top**. A pin marks it in its folder and in **All Notes**. Pinned notes follow the same sort order as the rest. Choose **Unpin from Top** to return a note to its usual place. Pinning leaves its edit time unchanged.
 - **Group related notes.** Open **Folders** to create, rename, recolor, or delete folders. Right-click a note and choose **Move to Folder** to assign it, choose **No Folder**, or pick **New Folder** at the bottom to create a folder and move the note in one step. A thin bar on the left of each assigned note shows its folder’s color. Deleting a folder keeps its notes under **All Notes**.
 - **Rename a note.** Right-click it in the library, choose **Rename Note…**, and enter the new title.
 - **Delete a note you no longer need.** Right-click it in the notes list, choose **Delete Note…**, then confirm. If the note is floating outside the library, its window closes too.
 - **Format a note.** Click **Aa** in the library toolbar to choose a font, size, text color and bold style for the entire note body. The same formatting appears when the note floats outside the library. Click **Reset Formatting** to return to 18-point Monoid and the default ink color. Choose from ten paper colors separately. Switching notes closes the formatting controls and color picker.
-- **Write a list.** Type an asterisk followed by a space on an empty line in the note body. Crazy Notes turns it into a bullet. Click in the title or body to place the cursor where you want to edit.
+- **Write a list.** Type an asterisk followed by a space on an empty line in the note body. Crazy Notes turns it into a bullet. Click in the title or body to place the cursor where you want to edit. The title stays in place when you start typing.
 - **Bring in a text file.** Choose **Import Text File…** from the menu bar or the File menu. Pick a `.txt` file to open its contents in a floating note. Give the note a title to keep it.
 - **Keep the library out of the way.** In the menu bar, choose **Recent Notes** to reopen one of your five most recently edited notes as a floating note. Use **Hide All Floating Notes** to clear the screen temporarily.
-- **Return all notes to the Dock.** Click the three rockets below the single rocket on any floating note. You can edit the notes in the library again. Choose **Show All Floating Notes** from the menu bar to bring them back at their saved positions, sizes and pin settings. Give drafts a title before quitting to keep them.
+- **Hide all floating notes.** Click the three small rockets to the left of the rocket on any floating note. Hover over it to see **Hide All**. You can edit the notes in the library again. Choose **Show All Floating Notes** from the menu bar to bring them back at their saved positions, sizes and pin settings. Give drafts a title before quitting to keep them.
+- **Pick up where you left off.** When you quit Crazy Notes and reopen it, the floating notes you left visible return to the same positions, sizes and pin settings. Hidden notes stay hidden until you choose **Show All Floating Notes**. If you disconnect a display, the notes move onto an available screen.
 
 ## Settings
 
@@ -47,7 +49,7 @@ Open Settings from the gear in the library’s bottom-left corner, the menu bar,
 
 ### A floating note
 
-![A yellow note with a bulleted list and a three-rocket button below the single rocket](Screenshots/floating-note.png)
+![A yellow note with a bulleted list and the three small rockets for Hide All to the left of the rocket](Screenshots/floating-note.png)
 
 ### A locked note
 

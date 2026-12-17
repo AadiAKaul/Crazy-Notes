@@ -22,9 +22,12 @@ final class LibraryPresentation {
     var floatingNotes: Set<UUID> = []
 }
 
-private struct DockedNote: Codable {
+private struct NotePlacement: Codable {
     let frame: CGRect
     let pinned: Bool
+    // Missing in older saves, which contained only explicitly docked notes.
+    var reopenOnLaunch: Bool?
+    var attachedBundleID: String?
 }
 
 @MainActor
@@ -40,7 +43,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
     private var settingsWindow: NSWindow?
     private var notes: [UUID: FloatingNoteController] = [:]
     // Keep window positions local to this Mac, even when the library is shared.
-    private var docked: [UUID: DockedNote] = [:] {
+    private var docked: [UUID: NotePlacement] = [:] {
         didSet {
             if docked.isEmpty { preferences.removeObject(forKey: "dockedNotes") }
             else if let data = try? JSONEncoder().encode(docked) { preferences.set(data, forKey: "dockedNotes") }
@@ -48,6 +51,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
     }
     private var shortcut: GlobalShortcut?
     private var launchedAtLogin = false
+    private var lastRegularApp: NSRunningApplication?
 
     override init() {
         #if DEBUG
@@ -96,13 +100,18 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
     func applicationDidFinishLaunching(_ notification: Notification) {
         CrazyNotesType.register()
         if let data = preferences.data(forKey: "dockedNotes"),
-           let saved = try? JSONDecoder().decode([UUID: DockedNote].self, from: data) {
+           let saved = try? JSONDecoder().decode([UUID: NotePlacement].self, from: data) {
             docked = saved.filter { library.note($0.key) != nil }
         }
         configureMenus()
         registerShortcut(settingsModel.shortcut, restoring: true)
         applyTheme()
         monitorOutsideClicks()
+        if let front = NSWorkspace.shared.frontmostApplication, front.activationPolicy == .regular {
+            lastRegularApp = front
+        }
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(activeAppChanged),
+            name: NSWorkspace.didActivateApplicationNotification, object: nil)
         library.onExternalReload = { [weak self] in
             guard let self else { return }
             docked = docked.filter { self.library.note($0.key) != nil }
@@ -126,6 +135,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationWillTerminate(_ notification: Notification) {
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
         for monitor in outsideMonitors { NSEvent.removeMonitor(monitor) }
         library.stopWatchingLocation()
     }
@@ -159,6 +169,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
             alert.runModal()
             return .terminateCancel
         }
+        // Only save the layout after the user has confirmed quitting and the notes are on disk.
+        var placements = docked
+        for (id, controller) in notes where library.note(id) != nil {
+            placements[id] = controller.placementForQuit
+        }
+        docked = placements
         return .terminateNow
     }
 
@@ -233,8 +249,34 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
         showFloatingNote(id)
     }
 
+    private func currentRegularApp() -> NSRunningApplication? {
+        if NSApp.isActive { return NSRunningApplication.current }
+        if let front = NSWorkspace.shared.frontmostApplication, front.activationPolicy == .regular {
+            lastRegularApp = front
+            return front
+        }
+        return lastRegularApp ?? NSWorkspace.shared.frontmostApplication
+    }
+
+    @objc private func activeAppChanged(_ notification: Notification) {
+        guard let active = (notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)
+            ?? NSWorkspace.shared.frontmostApplication,
+            active.activationPolicy == .regular else { return }
+        lastRegularApp = active
+        syncAttachedNotes(activeBundleID: active.bundleIdentifier)
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        lastRegularApp = NSRunningApplication.current
+        syncAttachedNotes(activeBundleID: Bundle.main.bundleIdentifier)
+    }
+
+    private func syncAttachedNotes(activeBundleID: String?) {
+        for note in notes.values { note.syncWithActiveApp(activeBundleID: activeBundleID) }
+    }
+
     private var canShowNotes: Bool {
-        !docked.isEmpty || notes.isEmpty || notes.values.contains { !$0.isVisible }
+        !docked.isEmpty || notes.isEmpty || notes.values.contains { $0.isHidden }
     }
 
     @objc private func toggleFloatingNotes() {
@@ -243,7 +285,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
             guard library.note(id) != nil else { docked.removeValue(forKey: id); continue }
             _ = floatingNote(id)
         }
-        for note in notes.values { note.reveal() }
+        for note in notes.values { note.reveal(respectingAttachment: true) }
     }
 
     private func dockAllNotes(from source: UUID) {
@@ -474,10 +516,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
         • Press \(settingsModel.shortcut.label) from any app to open a floating sticky note.
         • Use Touch ID or your Mac password to open a locked note temporarily or turn its lock off.
         • Drag above the title to move a note immediately, or hold the paper for one second before dragging.
+        • Move the pointer over any corner of a note. When the diagonal arrow appears, drag to resize it.
         • Right-click a note in the list and choose Pin to Top to keep it first in its folder and All Notes.
         • Click Format Text in the library to change the font, size, color and bold style of the note body.
         • Type an asterisk and a space on an empty line to make a bullet.
-        • Click the three rockets to return all floating notes. Choose Show All Floating Notes to restore their positions.
+        • Unpin a floating note to keep it with the current app. Pin it again to show it above all apps.
+        • Click Hide All (three small rockets) to return all floating notes. Choose Show All Floating Notes to restore their positions.
         • Use Folders in the library sidebar to create, rename, recolor, or delete folders.
         • Open Settings from the gear in the lower-left corner or with ⌘,.
         """
@@ -550,6 +594,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
         NSApp.activate()
         libraryWindow?.deminiaturize(nil)
         libraryWindow?.makeKeyAndOrderFront(nil)
+        // Login launches stay in the background until the library is opened.
+        // floatingNote consumes each saved placement, so later Dock clicks do not reopen it.
+        let pending = docked.compactMap { id, saved in saved.reopenOnLaunch == true ? id : nil }
+        for id in pending where library.note(id) != nil {
+            floatingNote(id).reveal(respectingAttachment: true)
+        }
     }
 
     func windowDidResignKey(_ notification: Notification) {
@@ -742,6 +792,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
     private func floatingNote(_ id: UUID) -> FloatingNoteController {
         if let existing = notes[id] { return existing }
         let controller = FloatingNoteController(library: library, settings: settingsModel, noteID: id, offset: notes.count,
+                                                currentApp: { [weak self] in self?.currentRegularApp() },
                                                 onReturn: { [weak self] panel in
             self?.returnToLibrary(id, from: panel)
         }, onReturnAll: { [weak self] in
@@ -859,18 +910,22 @@ final class FloatingNoteController: NSObject, NSWindowDelegate {
     private let noteID: UUID
     private let panel: NotePanel
     private let windowState = FloatingNoteState()
+    private let currentApp: () -> NSRunningApplication?
     private let onClose: () -> Void
     private let onReturn: (NotePanel) -> Void
-    private var isHidden = false
+    private(set) var isHidden = false
+    private var attachedBundleID: String?
     private var isFollowingDrag = false
     private var pickupOrigin: CGPoint?
     private var isTransitioning = false
     private var isReturning = false
 
     init(library: CrazyNotesLibrary, settings: SettingsModel, noteID: UUID, offset: Int,
+         currentApp: @escaping () -> NSRunningApplication?,
          onReturn: @escaping (NotePanel) -> Void, onReturnAll: @escaping () -> Void, onClose: @escaping () -> Void) {
         self.library = library
         self.noteID = noteID
+        self.currentApp = currentApp
         self.onClose = onClose
         self.onReturn = onReturn
         panel = NotePanel(contentRect: CGRect(origin: .zero, size: settings.noteSize.dimensions),
@@ -893,7 +948,7 @@ final class FloatingNoteController: NSObject, NSWindowDelegate {
         let content = NSHostingView(rootView: FloatingNoteView(
             library: library, noteID: noteID, settings: settings, state: windowState,
             close: { [weak self] in self?.closeNote() },
-            updatePin: { [weak self] in self?.applyPin() },
+            updatePin: { [weak self] in self?.changePin() },
             returnToLibrary: { [weak self] in self?.returnNote() },
             returnAllToLibrary: onReturnAll,
             discard: { [weak self] in self?.discardNote() },
@@ -916,15 +971,21 @@ final class FloatingNoteController: NSObject, NSWindowDelegate {
         windowState.focusRequest += 1
     }
 
-    func reveal() {
+    func reveal(respectingAttachment: Bool = false) {
         isHidden = false
+        if respectingAttachment, attachedBundleID != nil { syncWithActiveApp(); return }
         if !isReturning { panel.orderFrontRegardless() }
     }
 
-    fileprivate func dock(textSize: NoteTextSize) -> DockedNote? {
+    fileprivate var placementForQuit: NotePlacement? {
+        guard !isReturning else { return nil }
+        return NotePlacement(frame: panel.frame, pinned: windowState.pinned, reopenOnLaunch: !isHidden, attachedBundleID: attachedBundleID)
+    }
+
+    fileprivate func dock(textSize: NoteTextSize) -> NotePlacement? {
         guard !isReturning else { return nil }
         isReturning = true
-        let placement = DockedNote(frame: panel.frame, pinned: windowState.pinned)
+        let placement = NotePlacement(frame: panel.frame, pinned: windowState.pinned, attachedBundleID: attachedBundleID)
         library.relock(noteID)
         if isVisible, !isTransitioning, let screen = panel.screen, let content = panel.contentView,
            let source = NoteFlight.source(of: content), let note = library.note(noteID),
@@ -948,7 +1009,12 @@ final class FloatingNoteController: NSObject, NSWindowDelegate {
         return placement
     }
 
-    fileprivate func restore(_ placement: DockedNote) {
+    fileprivate func restore(_ placement: NotePlacement) {
+        attachedBundleID = placement.attachedBundleID
+        if let id = attachedBundleID {
+            windowState.attachedName = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id)?
+                .deletingPathExtension().lastPathComponent ?? id
+        }
         windowState.pinned = placement.pinned
         applyPin()
         var frame = placement.frame
@@ -963,7 +1029,7 @@ final class FloatingNoteController: NSObject, NSWindowDelegate {
     }
 
     func hide() {
-        guard isVisible else { return }
+        guard !isReturning else { return }
         isHidden = true
         library.relock(noteID)
         panel.orderOut(nil)
@@ -1056,9 +1122,30 @@ final class FloatingNoteController: NSObject, NSWindowDelegate {
 
     func closeDeletedNote() { panel.close() }
 
+    private func changePin() {
+        let target = windowState.pinned ? nil : currentApp()
+        attachedBundleID = target?.bundleIdentifier
+        windowState.attachedName = target?.localizedName
+        applyPin()
+    }
+
+    // A nonactivating panel can follow its host without taking keyboard focus.
+    // Ordering it out here must not change the user's explicit Hide All state.
+    func syncWithActiveApp(activeBundleID: String? = nil) {
+        guard let attachedBundleID, !isHidden, !isReturning, !isTransitioning else { return }
+        let current = activeBundleID ?? currentApp()?.bundleIdentifier
+        if current == attachedBundleID {
+            panel.orderFrontRegardless()
+        } else if panel.isVisible {
+            library.relock(noteID)
+            panel.orderOut(nil)
+        }
+    }
+
     private func applyPin() {
-        panel.level = windowState.pinned ? .floating : .normal
-        panel.collectionBehavior = windowState.pinned ? [.canJoinAllSpaces, .fullScreenAuxiliary] : []
+        let floating = windowState.pinned || attachedBundleID != nil
+        panel.level = floating ? .floating : .normal
+        panel.collectionBehavior = floating ? [.canJoinAllSpaces, .fullScreenAuxiliary] : []
     }
 
     private func closeNote() {
@@ -1118,14 +1205,10 @@ enum NoteFlight {
                                  tint: NoteProtectionIcon.glassTint(note.isProtected)) {
                         Image(systemName: NoteProtectionIcon.symbol(note.isProtected))
                     }
+                    flightSymbol { ThreeRockets() }
                     flightSymbol { RocketGlyph().fill(style: FillStyle(eoFill: true)).frame(width: 16, height: 16) }
                     flightSymbol { Image(systemName: "pin.fill") }
                 }
-                .overlay(alignment: .topTrailing) {
-                    flightSymbol { ThreeRockets() }
-                        .offset(x: -FloatingNoteView.secondRow, y: FloatingNoteView.secondRow)
-                }
-                .padding(.bottom, FloatingNoteView.secondRow)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 7)
             }

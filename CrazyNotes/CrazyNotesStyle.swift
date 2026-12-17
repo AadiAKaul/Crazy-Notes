@@ -148,11 +148,41 @@ struct NoteDragUpdate {
     let ended: Bool
 }
 
+// Use AppKit coordinates (positive Y points up) for both the library and floating panels.
+struct NoteResizeTarget {
+    let frame: CGRect
+    let limits: CGRect
+    let minimum: CGSize
+    let apply: (CGRect) -> Void
+
+    @MainActor
+    static func floating(_ window: NSWindow) -> Self {
+        let frame = window.frame
+        let limits = window.screen?.visibleFrame ?? NSScreen.main?.visibleFrame ?? frame
+        let minimum = window.frameRect(forContentRect: CGRect(origin: .zero, size: window.contentMinSize)).size
+        return Self(frame: frame, limits: limits.union(frame), minimum: minimum) { [weak window] rect in
+            window?.setFrame(rect, display: true)
+        }
+    }
+
+    func resize(from corner: NSCursor.FrameResizePosition, by delta: CGPoint) {
+        let left = corner == .topLeft || corner == .bottomLeft
+        let bottom = corner == .bottomLeft || corner == .bottomRight
+        let maxWidth = left ? frame.maxX - limits.minX : limits.maxX - frame.minX
+        let maxHeight = bottom ? frame.maxY - limits.minY : limits.maxY - frame.minY
+        let width = min(maxWidth, max(minimum.width, frame.width + (left ? -delta.x : delta.x)))
+        let height = min(maxHeight, max(minimum.height, frame.height + (bottom ? -delta.y : delta.y)))
+        apply(CGRect(x: left ? frame.maxX - width : frame.minX,
+                     y: bottom ? frame.maxY - height : frame.minY, width: width, height: height))
+    }
+}
+
 struct NotePickupArea: NSViewRepresentable {
     var available = true
     let hapticsEnabled: Bool
     var excludesFloatingControls = false
     var immediateDragHeight: CGFloat = 0
+    let resizeTarget: (NSWindow) -> NoteResizeTarget
     let track: (NoteDragUpdate) -> Void
 
     func makeNSView(context: Context) -> TrackingView { TrackingView() }
@@ -161,15 +191,22 @@ struct NotePickupArea: NSViewRepresentable {
         view.hapticsEnabled = hapticsEnabled
         view.excludesFloatingControls = excludesFloatingControls
         view.immediateDragHeight = immediateDragHeight
+        view.resizeTarget = resizeTarget
         view.track = track
     }
 
     final class TrackingView: NSView, NSGestureRecognizerDelegate {
         var track: ((NoteDragUpdate) -> Void)?
-        var available = true
+        var available = true {
+            didSet {
+                if available != oldValue { window?.invalidateCursorRects(for: self) }
+            }
+        }
         var hapticsEnabled = true
         var excludesFloatingControls = false
         var immediateDragHeight: CGFloat = 0
+        var resizeTarget: ((NSWindow) -> NoteResizeTarget)?
+        private var resizing: (corner: NSCursor.FrameResizePosition, target: NoteResizeTarget)?
         private weak var host: NSView?
         private var anchor = CGPoint(x: 0.5, y: 0.5)
         private var detached = false
@@ -188,8 +225,34 @@ struct NotePickupArea: NSViewRepresentable {
 
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
+        // Keep the top handles clear of the close and pin buttons.
+        private var corners: [(NSCursor.FrameResizePosition, CGRect)] {
+            let width: CGFloat = excludesFloatingControls ? FloatingNoteView.sidePadding : 20
+            var regions: [(NSCursor.FrameResizePosition, CGRect)] = [
+                (.topLeft, CGRect(x: 0, y: bounds.height - 20, width: width, height: 20)),
+                (.topRight, CGRect(x: bounds.width - width, y: bounds.height - 20, width: width, height: 20)),
+                (.bottomLeft, CGRect(x: 0, y: 0, width: 20, height: 20)),
+                (.bottomRight, CGRect(x: bounds.width - 20, y: 0, width: 20, height: 20))
+            ]
+            if excludesFloatingControls {
+                let height = FloatingNoteView.topPadding
+                regions.append((.topLeft, CGRect(x: width, y: bounds.height - height, width: 20 - width, height: height)))
+                regions.append((.topRight, CGRect(x: bounds.width - 20, y: bounds.height - height, width: 20 - width, height: height)))
+            }
+            return regions
+        }
+
+        override func resetCursorRects() {
+            super.resetCursorRects()
+            guard available else { return }
+            for (corner, rect) in corners {
+                addCursorRect(rect, cursor: .frameResize(position: corner, directions: .all))
+            }
+        }
+
         override func viewWillMove(toWindow newWindow: NSWindow?) {
             if window !== newWindow {
+                resizing = nil
                 host?.removeGestureRecognizer(pressGesture)
                 host?.removeGestureRecognizer(immediateGesture)
                 host = nil
@@ -218,6 +281,14 @@ struct NotePickupArea: NSViewRepresentable {
             if excludesFloatingControls, FloatingNoteView.coversControl(x: local.x, top: top, width: bounds.width) {
                 return false
             }
+            if let (corner, _) = corners.first(where: { $0.1.contains(local) }) {
+                guard gestureRecognizer === immediateGesture, let window,
+                      let target = resizeTarget?(window) else { return false }
+                // Snapshot the initial frame once, even as SwiftUI redraws during the drag.
+                resizing = (corner, target)
+                return true
+            }
+            resizing = nil
             let wantsImmediate = top < immediateDragHeight
             if gestureRecognizer === immediateGesture, !wantsImmediate { return false }
             if gestureRecognizer === pressGesture, wantsImmediate { return false }
@@ -231,6 +302,14 @@ struct NotePickupArea: NSViewRepresentable {
                   let start = tracked.start, let point = tracked.point else { return }
             let pickedUp = gesture.state == .began
             let ended = gesture.state == .ended || gesture.state == .cancelled
+            if let resizing {
+                if !pickedUp {
+                    resizing.target.resize(from: resizing.corner,
+                                           by: CGPoint(x: point.x - start.x, y: point.y - start.y))
+                }
+                if ended { self.resizing = nil }
+                return
+            }
             let offset = CGSize(width: point.x - start.x, height: start.y - point.y)
             if pickedUp, hapticsEnabled {
                 NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)

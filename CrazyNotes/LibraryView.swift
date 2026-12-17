@@ -22,6 +22,7 @@ struct LibraryView: View {
     @State private var pickup = 0
     @State private var cardOffset = CGSize.zero
     @State private var restOffset = CGSize.zero
+    @State private var cardSizes: [UUID: CGSize] = [:]
     @State private var cardSource = NoteCardSource()
     @State private var referenceDay = Date()
 
@@ -65,7 +66,6 @@ struct LibraryView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { event in
             if event.object is NotePanel { dismissNoteOptions() }
         }
-        .onChange(of: expanded) { _, _ in resetCardPosition() }
         .onChange(of: presentation.returnedNote?.request, initial: true) { _, _ in
             guard let id = presentation.returnedNote?.id, let note = library.note(id) else { return }
             if let folderID, folderID != note.folderID { self.folderID = nil }
@@ -303,8 +303,7 @@ struct LibraryView: View {
                     .padding(.top, 6)
                 }
                 GeometryReader { area in
-                    let size = CGSize(width: expanded ? area.size.width - 20 : min(area.size.width - 40, 410),
-                                      height: expanded ? area.size.height - 20 : min(area.size.height - 42, 352))
+                    let size = cardSize(for: note.id, in: area.size)
                     ZStack {
                         if selectedIsOutside { pinnedNotePlaceholder }
                         noteCard(note, size: size, in: area.size)
@@ -337,6 +336,31 @@ struct LibraryView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    private func cardSize(for id: UUID, in area: CGSize) -> CGSize {
+        let maximum = CGSize(width: max(0, area.width - 20), height: max(0, area.height - 20))
+        if expanded { return maximum }
+        if let size = cardSizes[id] {
+            return CGSize(width: min(size.width, maximum.width), height: min(size.height, maximum.height))
+        }
+        return CGSize(width: max(0, min(area.width - 40, 410)), height: max(0, min(area.height - 42, 352)))
+    }
+
+    private func cardResizeTarget(for id: UUID, size: CGSize, in area: CGSize) -> NoteResizeTarget {
+        let frame = CGRect(x: (area.width - size.width) / 2 + cardOffset.width,
+                           y: (area.height - size.height) / 2 - cardOffset.height,
+                           width: size.width, height: size.height)
+        let limits = CGRect(origin: .zero, size: area).insetBy(dx: 10, dy: 10).union(frame)
+        let minimum = CGSize(width: min(285, size.width), height: min(230, size.height))
+        return NoteResizeTarget(frame: frame, limits: limits, minimum: minimum) { rect in
+            guard selection == id, !selectedIsOutside else { return }
+            guard rect.size != cardSize(for: id, in: area) else { return }
+            expanded = false
+            cardSizes[id] = rect.size
+            cardOffset = CGSize(width: rect.midX - area.width / 2, height: area.height / 2 - rect.midY)
+            restOffset = cardOffset
+        }
+    }
+
     private func noteCard(_ note: CrazyNote, size: CGSize, in workspaceSize: CGSize) -> some View {
         ZStack(alignment: .top) {
             if !selectedIsOutside {
@@ -360,7 +384,8 @@ struct LibraryView: View {
         .background {
             // Keep the recognizer attached until the pointer is released outside the library.
             NotePickupArea(available: !selectedIsOutside, hapticsEnabled: settings.hapticsEnabled,
-                           immediateDragHeight: 24) { update in
+                           immediateDragHeight: 24,
+                           resizeTarget: { _ in cardResizeTarget(for: note.id, size: size, in: workspaceSize) }) { update in
                 if update.pickedUp { pickup += 1 }
                 if update.isOutside {
                     resetCardPosition()
@@ -463,7 +488,10 @@ struct LibraryView: View {
             .help(floatLabel)
             .disabled(selection == nil)
             toolButton(expanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
-                       expanded ? "Restore note size" : "Expand note") { expanded.toggle() }
+                       expanded ? "Restore note size" : "Expand note") {
+                resetCardPosition()
+                expanded.toggle()
+            }
                 .accessibilityIdentifier("expand-note")
                 .disabled(selection == nil || selectedIsOutside)
         }

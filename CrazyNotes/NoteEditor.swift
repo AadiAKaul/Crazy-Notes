@@ -15,6 +15,7 @@ struct GlassIcon: View {
     let action: () -> Void
     var highlighted = false
     var rockets = 0
+    var tooltip: String?
     var symbolColor: Color?
     var glassTint: Color?
 
@@ -36,7 +37,7 @@ struct GlassIcon: View {
         .buttonStyle(.plain)
         .glassEffect(.regular.tint(glassTint).interactive(), in: .circle)
         .accessibilityLabel(label)
-        .help(label)
+        .help(tooltip ?? label)
     }
 }
 
@@ -48,6 +49,22 @@ enum NoteProtectionIcon {
         Color(white: enabled ? 0.82 : onDarkSurface ? 0.61 : 0.28)
     }
     static func glassTint(_ enabled: Bool) -> Color? { enabled ? .black.opacity(0.60) : nil }
+}
+
+struct ThreeRockets: View {
+    var body: some View {
+        ZStack {
+            ForEach(-1...1, id: \.self) { column in
+                RocketGlyph()
+                    .fill(style: FillStyle(eoFill: true))
+                    .frame(width: 11, height: 11)
+                    .rotationEffect(.degrees(-45))
+                    .offset(x: CGFloat(column) * 8, y: column == 0 ? -4 : 4)
+            }
+        }
+        .frame(width: 26, height: 22)
+        .accessibilityHidden(true)
+    }
 }
 
 struct RocketGlyph: Shape {
@@ -66,22 +83,6 @@ struct RocketGlyph: Shape {
         icon.addQuadCurve(to: CGPoint(x: 3.5, y: 12), control: CGPoint(x: 4, y: 15))
         icon.closeSubpath()
         return icon.applying(CGAffineTransform(scaleX: rect.width / 16, y: rect.height / 16))
-    }
-}
-
-struct ThreeRockets: View {
-    var body: some View {
-        ZStack {
-            ForEach(-1...1, id: \.self) { column in
-                RocketGlyph()
-                    .fill(style: FillStyle(eoFill: true))
-                    .frame(width: 11, height: 11)
-                    .rotationEffect(.degrees(-45))
-                    .offset(x: CGFloat(column) * 8, y: column == 0 ? -4 : 4)
-            }
-        }
-        .frame(width: 26, height: 22)
-        .accessibilityHidden(true)
     }
 }
 
@@ -104,9 +105,18 @@ struct NoteEditor: View {
                         .foregroundStyle(paperInk.opacity(note.title.isEmpty ? 0.43 : 1))
                         .lineLimit(1)
                 } else {
-                    NoteTitleField(text: title, size: textSize.scaled(titleSize))
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity)
+                    let font = CrazyNotesType.native(textSize.scaled(titleSize))
+                    NoteTextView(text: title, font: font, color: NSColor(paperInk), focusRequest: nil, isTitle: true)
+                        .frame(height: ceil(NSLayoutManager().defaultLineHeight(for: font)))
+                        .overlay(alignment: .leading) {
+                            if note.title.isEmpty {
+                                Text("Optional title…")
+                                    .foregroundStyle(paperInk.opacity(0.43))
+                                    .lineLimit(1)
+                                    .allowsHitTesting(false)
+                                    .accessibilityHidden(true)
+                            }
+                        }
                 }
             }
             .crazyNotesFont(titleSize)
@@ -248,76 +258,11 @@ private struct NoteAuthenticationError: View {
     }
 }
 
-private struct NoteTitleField: NSViewRepresentable {
-    @Binding var text: String
-    let size: CGFloat
-
-    func makeCoordinator() -> Coordinator { Coordinator($text) }
-
-    func makeNSView(context: Context) -> ClickableTitle {
-        let field = ClickableTitle()
-        field.isEditable = true
-        field.isSelectable = true
-        field.isBordered = false
-        field.drawsBackground = false
-        field.usesSingleLineMode = true
-        field.cell?.isScrollable = true
-        field.focusRingType = .none
-        field.textColor = NSColor(paperInk)
-        field.delegate = context.coordinator
-        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        field.setAccessibilityLabel("Note title")
-        field.setAccessibilityIdentifier("note-title")
-        return field
-    }
-
-    func updateNSView(_ field: ClickableTitle, context: Context) {
-        context.coordinator.text = $text
-        let font = CrazyNotesType.native(size)
-        let changed = field.font != font
-        if changed {
-            field.font = font
-            field.placeholderAttributedString = NSAttributedString(string: "Optional title…", attributes: [
-                .font: font, .foregroundColor: NSColor(paperInk.opacity(0.43))
-            ])
-        }
-        // Never replace the live field editor's text during typing or IME composition.
-        if field.currentEditor() == nil, changed || field.stringValue != text {
-            field.attributedStringValue = NSAttributedString(string: text, attributes: [
-                .font: font, .foregroundColor: NSColor(paperInk), .tracking: CrazyNotesType.letterSpacing
-            ])
-        }
-    }
-
-    final class Coordinator: NSObject, NSTextFieldDelegate {
-        var text: Binding<String>
-        init(_ text: Binding<String>) { self.text = text }
-        func controlTextDidChange(_ notification: Notification) {
-            guard let field = notification.object as? NSTextField else { return }
-            text.wrappedValue = field.currentEditor()?.string ?? field.stringValue
-        }
-    }
-}
-
-private final class ClickableTitle: NSTextField {
-    override var needsPanelToBecomeKey: Bool { true }
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-}
-
 @MainActor
 func positionNoteCaret(for event: NSEvent) {
     guard let window = event.window, let root = window.contentView,
           let hit = root.hitTest(root.superview?.convert(event.locationInWindow, from: nil) ?? event.locationInWindow) else { return }
-    let editor: NSTextView
-    if let field = hit as? ClickableTitle, field.isEditable, field.isEnabled {
-        guard window.makeFirstResponder(field), let active = field.currentEditor() as? NSTextView else { return }
-        editor = active
-    } else if let text = hit as? NSTextView, text is CrazyNoteTextView || text.isFieldEditor {
-        editor = text
-    } else {
-        return
-    }
-    guard editor.isEditable, !editor.hasMarkedText() else { return }
+    guard let editor = hit as? CrazyNoteTextView, editor.isEditable, !editor.hasMarkedText() else { return }
     let point = editor.convert(event.locationInWindow, from: nil)
     let index = editor.characterIndexForInsertion(at: point)
     guard index != NSNotFound, index <= (editor.string as NSString).length else { return }
@@ -334,30 +279,39 @@ private struct NoteTextView: NSViewRepresentable {
     let font: NSFont
     let color: NSColor
     let focusRequest: Int?
+    var isTitle = false
 
     func makeCoordinator() -> Coordinator { Coordinator(text: $text) }
 
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = NSScrollView()
         scroll.drawsBackground = false
-        scroll.hasVerticalScroller = true
+        scroll.hasVerticalScroller = !isTitle
         scroll.autohidesScrollers = true
         scroll.borderType = .noBorder
 
-        let field = CrazyNoteTextView()
+        // Keep the same text layout and baseline when a title gains or loses focus.
+        let field: CrazyNoteTextView = isTitle ? NoteTitleTextView() : NoteBodyTextView()
         field.drawsBackground = false
         field.isRichText = false
         field.importsGraphics = false
         field.allowsUndo = true
-        field.isVerticallyResizable = true
-        field.autoresizingMask = [.width]
+        field.isVerticallyResizable = !isTitle
+        field.isHorizontallyResizable = isTitle
+        field.autoresizingMask = isTitle ? [.height] : [.width]
         field.textContainerInset = .zero
         field.textContainer?.lineFragmentPadding = 0
-        field.textContainer?.widthTracksTextView = true
+        field.textContainer?.widthTracksTextView = !isTitle
+        if isTitle {
+            field.textContainer?.maximumNumberOfLines = 1
+            field.textContainer?.containerSize = CGSize(width: CGFloat.greatestFiniteMagnitude,
+                                                       height: CGFloat.greatestFiniteMagnitude)
+            field.setAccessibilityRole(.textField)
+        }
         field.textColor = color
         field.insertionPointColor = color
-        field.setAccessibilityLabel("Note body")
-        field.setAccessibilityIdentifier("note-body")
+        field.setAccessibilityLabel(isTitle ? "Note title" : "Note body")
+        field.setAccessibilityIdentifier(isTitle ? "note-title" : "note-body")
         field.delegate = context.coordinator
         scroll.documentView = field
         return scroll
@@ -414,10 +368,12 @@ private struct NoteTextView: NSViewRepresentable {
     }
 }
 
-private final class CrazyNoteTextView: NSTextView {
+private class CrazyNoteTextView: NSTextView {
     override var needsPanelToBecomeKey: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
 
+private final class NoteBodyTextView: CrazyNoteTextView {
     override func insertText(_ string: Any, replacementRange: NSRange) {
         let input = (string as? NSAttributedString)?.string ?? (string as? String)
         let caret = selectedRange()
@@ -449,10 +405,33 @@ private final class CrazyNoteTextView: NSTextView {
     }
 }
 
+private final class NoteTitleTextView: CrazyNoteTextView {
+    // Keep empty space clickable and let long titles scroll horizontally.
+    override func setFrameSize(_ newSize: NSSize) {
+        let viewport = enclosingScrollView?.contentSize ?? .zero
+        super.setFrameSize(NSSize(width: max(newSize.width, viewport.width), height: max(viewport.height, 1)))
+    }
+
+    override func insertNewline(_ sender: Any?) { window?.selectNextKeyView(self) }
+    override func insertTab(_ sender: Any?) { window?.selectNextKeyView(self) }
+    override func insertBacktab(_ sender: Any?) { window?.selectPreviousKeyView(self) }
+
+    override func insertText(_ string: Any, replacementRange: NSRange) {
+        guard let value = (string as? NSAttributedString)?.string ?? (string as? String) else { return }
+        super.insertText(value.components(separatedBy: .newlines).joined(separator: " "), replacementRange: replacementRange)
+    }
+
+    override func paste(_ sender: Any?) {
+        guard let text = NSPasteboard.general.string(forType: .string) else { return }
+        insertText(text, replacementRange: selectedRange())
+    }
+}
+
 @MainActor
 @Observable
 final class FloatingNoteState {
     var pinned = true
+    var attachedName: String?
     var showsWarning = false
     var skipFutureWarnings = false
     var focusRequest = 0
@@ -475,19 +454,14 @@ struct FloatingNoteView: View {
 
     private static let buttonSize: CGFloat = 34
     private static let buttonSpacing: CGFloat = 8
-    private static let sidePadding: CGFloat = 10
-    private static let topPadding: CGFloat = 7
+    static let sidePadding: CGFloat = 10
+    static let topPadding: CGFloat = 7
     private static let editorPadding: CGFloat = 21
-    static let secondRow = buttonSize + buttonSpacing
-    private static let immediateDragHeight: CGFloat = topPadding * 2 + buttonSize + secondRow + editorPadding
+    private static let immediateDragHeight: CGFloat = topPadding * 2 + buttonSize + editorPadding
 
     static func coversControl(x: CGFloat, top: CGFloat, width: CGFloat) -> Bool {
-        if (topPadding + secondRow...topPadding + secondRow + buttonSize).contains(top) {
-            let right = width - sidePadding - secondRow
-            return (right - buttonSize...right).contains(x)
-        }
         guard top >= topPadding, top <= topPadding + buttonSize else { return false }
-        let rightGroup = 3 * buttonSize + 2 * buttonSpacing
+        let rightGroup = 4 * buttonSize + 3 * buttonSpacing
         return (sidePadding...sidePadding + buttonSize).contains(x)
             || (width - sidePadding - rightGroup...width - sidePadding).contains(x)
     }
@@ -507,16 +481,16 @@ struct FloatingNoteView: View {
                                   glassTint: NoteProtectionIcon.glassTint(note.isProtected))
                             .accessibilityIdentifier("lock-note")
                             .accessibilityValue(NoteProtectionIcon.value(note.isProtected))
-                        VStack(spacing: Self.buttonSpacing) {
-                            GlassIcon(symbol: "", label: "Return to app", action: returnToLibrary, rockets: 1)
-                                .accessibilityIdentifier("return-note")
-                            GlassIcon(symbol: "", label: "Return all notes to Dock", action: returnAllToLibrary, rockets: 3)
-                                .accessibilityIdentifier("return-all-notes")
-                        }
+                        GlassIcon(symbol: "", label: "Hide All", action: returnAllToLibrary, rockets: 3)
+                            .accessibilityIdentifier("return-all-notes")
+                        GlassIcon(symbol: "", label: "Return to app", action: returnToLibrary, rockets: 1)
+                            .accessibilityIdentifier("return-note")
                         GlassIcon(symbol: state.pinned ? "pin.fill" : "pin",
                                   label: state.pinned ? "Unpin note" : "Pin note",
                                   action: { state.pinned.toggle(); updatePin() },
-                                  highlighted: state.pinned)
+                                  highlighted: state.pinned,
+                                  tooltip: state.pinned ? "Unpin note to keep it with the current app" :
+                                    state.attachedName.map { "Following " + $0 + " · Pin above all apps" })
                             .accessibilityIdentifier("pin-note")
                     }
                     .padding(.horizontal, Self.sidePadding)
@@ -548,7 +522,8 @@ struct FloatingNoteView: View {
             .background {
                 NotePickupArea(available: !state.showsWarning && !state.concealed,
                                hapticsEnabled: settings.hapticsEnabled, excludesFloatingControls: true,
-                               immediateDragHeight: Self.immediateDragHeight) { update in
+                               immediateDragHeight: Self.immediateDragHeight,
+                               resizeTarget: NoteResizeTarget.floating) { update in
                     if update.pickedUp { pickup += 1 }
                     move(update)
                 }
